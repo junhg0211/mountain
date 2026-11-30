@@ -1,6 +1,7 @@
 import { getLanguage } from '$lib/server/bot/i18n';
 import { formatMoneyDisplay } from '$lib/economy/money-display';
 import { sendTransactionNotification } from '$lib/server/bot/notifications';
+import { getRandomWordEmbed } from '$lib/server/bot/commands/utility/dictionary';
 import {
 	AttendanceAlreadyClaimedError,
 	AttendanceDisabledError,
@@ -95,11 +96,20 @@ async function execute(interaction: ChatInputCommandInteraction) {
 			ko: `📅 출석 완료! **${formatMoneyDisplay(result.reward)} ${unit}**을(를) 받았습니다. 현재 소지금: **${formatMoneyDisplay(result.balance)} ${unit}**. 현재 **${result.currentStreak}일 연속** · 최장 **${result.longestStreak}일**.`,
 			ja: `📅 出席完了！ **${formatMoneyDisplay(result.reward)} ${unit}** を受け取りました。残高: **${formatMoneyDisplay(result.balance)} ${unit}**。現在 **${result.currentStreak}日連続** · 最長 **${result.longestStreak}日**。`
 		};
+		let randomWordEmbed;
+		try {
+			randomWordEmbed = await getRandomWordEmbed(language);
+		} catch (error) {
+			console.error('Could not load the attendance random word:', error);
+		}
 		await sendTransactionNotification(
 			interaction.guildId,
 			`📅 **출석 보상**\n사용자: ${interaction.user}\n지급액: **${formatMoneyDisplay(result.reward)} ${unit}**\n지급 후 잔액: **${formatMoneyDisplay(result.balance)} ${unit}**\n연속 출석: **${result.currentStreak}일** · 최장 **${result.longestStreak}일**`
 		);
-		await interaction.editReply(messages[language]);
+		await interaction.editReply({
+			content: messages[language],
+			embeds: randomWordEmbed ? [randomWordEmbed] : []
+		});
 	} catch (error) {
 		if (error instanceof AttendanceAlreadyClaimedError) {
 			const messages = {

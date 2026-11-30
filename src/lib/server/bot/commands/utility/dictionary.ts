@@ -5,15 +5,15 @@ import {
 	SlashCommandBuilder,
 	type ChatInputCommandInteraction
 } from 'discord.js';
-import { getLanguage } from '$lib/server/bot/i18n';
+import { getLanguage, type SupportedLanguage } from '$lib/server/bot/i18n';
 
 const data = new SlashCommandBuilder()
 	.setName('dictionary')
 	.setNameLocalizations({ [Locale.Korean]: '사전', [Locale.Japanese]: '辞書' })
-	.setDescription('Search the Zasoque dictionary.')
+	.setDescription('Search the Zasoque dictionary or get random words.')
 	.setDescriptionLocalizations({
-		[Locale.Korean]: '자소크어 사전에서 어휘를 검색합니다.',
-		[Locale.Japanese]: 'ザソク語辞典で語彙を検索します。'
+		[Locale.Korean]: '자소크어 사전에서 어휘를 검색하거나 무작위 어휘를 가져옵니다.',
+		[Locale.Japanese]: 'ザソク語辞典で語彙を検索するか、ランダムな語彙を取得します。'
 	})
 	.addStringOption((option) =>
 		option
@@ -25,7 +25,7 @@ const data = new SlashCommandBuilder()
 				[Locale.Japanese]: '検索する単語または文字列です。'
 			})
 			.setMaxLength(100)
-			.setRequired(true)
+			.setRequired(false)
 	)
 	.addIntegerOption((option) =>
 		option
@@ -64,7 +64,7 @@ interface DictionaryEntry {
 	한자?: string;
 	'어원 언어'?: string;
 	어원?: string;
-	similarity: number;
+	similarity?: number;
 }
 
 interface DictionaryResponse {
@@ -75,11 +75,6 @@ interface DictionaryResponse {
 class DictionaryResponseError extends Error {}
 
 const messages = {
-	query: {
-		en: 'Please enter a search term.',
-		ko: '검색어를 입력해 주세요.',
-		ja: '検索語を入力してください。'
-	},
 	noResults: {
 		en: 'No search results.',
 		ko: '검색 결과가 없습니다.',
@@ -117,8 +112,8 @@ function parseResponse(value: unknown): DictionaryResponse {
 			!isRecord(item) ||
 			!(typeof item.id === 'string' || typeof item.id === 'number') ||
 			typeof item['표제어'] !== 'string' ||
-			typeof item.similarity !== 'number' ||
-			!Number.isFinite(item.similarity)
+			(item.similarity !== undefined &&
+				(typeof item.similarity !== 'number' || !Number.isFinite(item.similarity)))
 		) {
 			throw new DictionaryResponseError();
 		}
@@ -138,8 +133,12 @@ async function searchDictionary(query: string, count: number): Promise<Dictionar
 		throw new Error('Dictionary API URL is invalid.');
 	}
 	url.searchParams.set('sheet', '자소크어');
-	url.searchParams.set('q', query);
-	url.searchParams.set('limit', String(count));
+	if (query) {
+		url.searchParams.set('q', query);
+		url.searchParams.set('limit', String(count));
+	} else {
+		url.searchParams.set('random', String(count));
+	}
 
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), 15_000);
@@ -184,19 +183,30 @@ function entryValue(entry: DictionaryEntry): string {
 		if (typeof value === 'string' && value.trim()) lines.push(`**${label}:** ${value}`);
 	}
 	lines.push(`**ID:** ${entry.id}`);
-	lines.push(`**유사도:** ${clip((entry.similarity * 100).toFixed(2).replace(/\.?0+$/, ''), 20)}%`);
+	if (entry.similarity !== undefined) {
+		lines.push(
+			`**유사도:** ${clip((entry.similarity * 100).toFixed(2).replace(/\.?0+$/, ''), 20)}%`
+		);
+	}
 	return lines.join('\n');
 }
 
-function buildEmbed(query: string, result: DictionaryResponse, count: number) {
+function buildEmbed(
+	query: string,
+	result: DictionaryResponse,
+	count: number,
+	title = 'Crispiquétion'
+) {
 	const entries = result.data.slice(0, count);
-	const description = `검색어: **${query}**\n전체 검색 결과: **${result.total}개** · 출력: **${entries.length}개**`;
+	const description = query
+		? `검색어: **${query}**\n전체 검색 결과: **${result.total}개** · 출력: **${entries.length}개**`
+		: `전체 어휘 **${result.total}개** 중 무작위로 **${entries.length}개**를 가져왔어요.`;
 	const embed = new EmbedBuilder()
-		.setTitle('Crispiquétion')
+		.setTitle(title)
 		.setDescription(clip(description, 4096))
 		.setFooter({ text: '자소크어 사전' });
 
-	let remaining = 6000 - 'Crispiquétion'.length - description.length - '자소크어 사전'.length;
+	let remaining = 6000 - title.length - description.length - '자소크어 사전'.length;
 	for (const entry of entries) {
 		if (remaining <= 0) break;
 		const name = clip(`${entry.표제어}${entry.음소 ? ` (${entry.음소})` : ''}`, 256);
@@ -210,19 +220,25 @@ function buildEmbed(query: string, result: DictionaryResponse, count: number) {
 	return embed;
 }
 
+export async function getRandomWordEmbed(language: SupportedLanguage) {
+	const result = await searchDictionary('', 1);
+	if (!result.data.length) throw new DictionaryResponseError('Random dictionary result was empty.');
+	const titles: Record<SupportedLanguage, string> = {
+		en: 'Random Word of the Day',
+		ko: '오늘의 랜덤 단어',
+		ja: '今日のランダム単語'
+	};
+	return buildEmbed('', result, 1, titles[language]);
+}
+
 async function execute(interaction: ChatInputCommandInteraction) {
 	const language = getLanguage(interaction.locale);
-	const query = interaction.options.getString('query', true).trim();
+	const query = interaction.options.getString('query')?.trim() ?? '';
 	const count = interaction.options.getInteger('count') ?? 1;
 	const isPublic = interaction.options.getBoolean('public') ?? false;
 	const flags = isPublic ? undefined : MessageFlags.Ephemeral;
 	const reply = (content: string) => interaction.editReply({ content });
 	await interaction.deferReply({ flags });
-
-	if (!query) {
-		await reply(messages.query[language]);
-		return;
-	}
 
 	try {
 		const result = await searchDictionary(query, count);
