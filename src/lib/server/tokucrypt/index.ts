@@ -76,6 +76,9 @@ export async function transform(
 	input: string,
 	password: string
 ): Promise<string> {
+	// Ciphertext is Base64url and cannot contain whitespace. Remove copied line breaks and spaces
+	// before validation without changing plaintext or password material.
+	if (mode === 'decrypt') input = input.replace(/\s+/gu, '');
 	if (
 		!/^[1-9][0-9]{0,19}$/.test(guild) ||
 		BigInt(guild) > 0xffffffffffffffffn ||

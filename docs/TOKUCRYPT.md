@@ -55,7 +55,9 @@ uint32(32) || guildKey`, with the random salt and info
 
 Plaintext is limited to 2,800 UTF-8 bytes, ensuring ciphertext fits the 4,000
 character decryption modal. Passwords allow 256 UTF-16 code units and are never
-trimmed or normalized. Outputs exceeding 2,000 characters use ephemeral files;
+trimmed or normalized. Decryption removes whitespace from the ciphertext only, so
+copied line breaks or surrounding spaces do not matter. Outputs exceeding 2,000
+characters use ephemeral files;
 copy the file contents into the decryption modal. Authentication completes before
 any plaintext is returned. Another guild cannot decrypt the ciphertext.
 

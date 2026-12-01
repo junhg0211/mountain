@@ -27,6 +27,7 @@ test('Unicode, whitespace, randomness and persisted key roundtrip', async () => 
 	const second = await run('encrypt', plain);
 	expect(first).not.toBe(second);
 	expect(await run('decrypt', first)).toBe(plain);
+	expect(await run('decrypt', ` \n${first.slice(0, 30)}\t${first.slice(30)}\n `)).toBe(plain);
 	process.env.TOKUCRYPT_KEYS = JSON.stringify({ v1: old });
 	expect(await run('decrypt', first)).toBe(plain);
 });
