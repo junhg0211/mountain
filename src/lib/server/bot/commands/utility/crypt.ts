@@ -1,6 +1,5 @@
 import {
 	ActionRowBuilder,
-	AttachmentBuilder,
 	InteractionContextType,
 	Locale,
 	MessageFlags,
@@ -13,6 +12,7 @@ import {
 } from 'discord.js';
 import { transform, TokucryptError } from '../../../tokucrypt';
 import { addDhCommands, executeDh, handleDhModal } from './crypt-dh';
+import { sendSecretReply } from './secret-reply';
 
 const data = new SlashCommandBuilder()
 	.setName('crypt')
@@ -108,21 +108,14 @@ export async function handleCryptModal(interaction: ModalSubmitInteraction): Pro
 		const title = mode === 'encrypt' ? '🔒 **암호화 완료**' : '🔓 **복호화 완료**';
 		const note =
 			mode === 'encrypt'
-				? '\n복호화하려면 `/암호 복호화`를 사용하세요. 비밀번호는 별도로 보관하세요.'
-				: '\n암호화된 문자열이 성공적으로 복원되었습니다.';
-		const content = `${title}\n\n${mode === 'encrypt' ? '암호문' : '원문'}:\n${output}${note}`;
-		await interaction.editReply(
-			content.length <= 2000
-				? { content, allowedMentions: { parse: [] } }
-				: {
-						content: title + note,
-						files: [
-							new AttachmentBuilder(Buffer.from(output, 'utf8'), {
-								name: mode === 'encrypt' ? 'tokucrypt.txt' : 'plaintext.txt'
-							})
-						],
-						allowedMentions: { parse: [] }
-					}
+				? '복호화하려면 `/암호 복호화`를 사용하세요. 비밀번호는 별도로 보관하세요.'
+				: '암호화된 문자열이 성공적으로 복원되었습니다.';
+		await sendSecretReply(
+			interaction,
+			`${title}\n${note}`,
+			mode === 'encrypt' ? '암호문' : '원문',
+			output,
+			mode === 'encrypt' ? 'tokucrypt.txt' : 'plaintext.txt'
 		);
 	} catch (error) {
 		const messages = {

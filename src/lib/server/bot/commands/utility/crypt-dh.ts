@@ -10,6 +10,7 @@ import {
 	type SlashCommandBuilder
 } from 'discord.js';
 import { DhError, GROUP_ID, generatePair, sharedKey, limitDh } from '../../../tokucrypt/dh';
+import { sendSecretReply } from './secret-reply';
 
 export function addDhCommands(data: SlashCommandBuilder) {
 	for (const [name, ko, ja, en, descriptionKo, descriptionJa] of [
@@ -92,8 +93,15 @@ export async function executeDh(interaction: ChatInputCommandInteraction): Promi
 		await member(interaction);
 		limitDh(interaction.user.id);
 		const pair = generatePair();
-		await interaction.editReply({
-			content: `🔐 키쌍 생성 완료\n그룹: ${GROUP_ID}\n비밀키:\n\`\`\`\n${pair.privateKey}\n\`\`\`\n공개키:\n\`\`\`\n${pair.publicKey}\n\`\`\`\n⚠️ 비밀키는 공개하지 마세요. 공개키 43자 전체만 상대방에게 전달하세요. 공유키생성에는 자신의 비밀키와 상대방 공개키를 입력하세요.`,
+		await sendSecretReply(
+			interaction,
+			`🔐 키쌍 생성 완료\n그룹: ${GROUP_ID}\n⚠️ 비밀키는 공개하지 마세요. 공개키 43자 전체만 상대방에게 전달하세요. 공유키생성에는 자신의 비밀키와 상대방 공개키를 입력하세요.`,
+			'비밀키',
+			pair.privateKey
+		);
+		await interaction.followUp({
+			content: `공개키:\n\`\`\`\n${pair.publicKey}\n\`\`\``,
+			flags: MessageFlags.Ephemeral,
 			allowedMentions: { parse: [] }
 		});
 	} catch (error) {
@@ -109,10 +117,12 @@ export async function handleDhModal(interaction: ModalSubmitInteraction): Promis
 		limitDh(interaction.user.id);
 		const field = (id: string) => interaction.fields.getTextInputValue(id);
 		const result = sharedKey(guild, field('private'), field('peer'));
-		await interaction.editReply({
-			content: `🔓 공유키 생성 완료\n공유 암호키:\n\`\`\`\n${result.key}\n\`\`\`\n기존 /암호 암호화 및 /암호 복호화의 비밀번호로 사용하세요.`,
-			allowedMentions: { parse: [] }
-		});
+		await sendSecretReply(
+			interaction,
+			'🔓 공유키 생성 완료\n기존 /암호 암호화 및 /암호 복호화의 비밀번호로 사용하세요.',
+			'공유 암호키',
+			result.key
+		);
 	} catch (error) {
 		await failure(interaction, error);
 	}

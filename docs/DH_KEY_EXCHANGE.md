@@ -12,7 +12,8 @@ The previous finite-field decimal key pairs cannot be used in this version; both
 must generate new pairs. Already derived old passwords still decrypt existing ciphertext.
 
 1. Each participant runs `/암호 키쌍생성`. Keep the private key secret and exchange only the
-   complete 43-character public key. Replies are ephemeral.
+   complete 43-character public key. The private key, public key and guidance each
+   arrive as separate ephemeral messages, with each key in its own code block.
 2. `/암호 공유키생성` takes your private key and your peer's public key. Your own public key is
    computed automatically. There is no group selection or parameter command.
 3. Copy the resulting 43-character password into existing encryption/decryption commands.

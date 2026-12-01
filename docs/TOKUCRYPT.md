@@ -1,7 +1,10 @@
 # TOKUCRYPT
 
 `/암호 암호화`, `/암호 복호화` (English: `/crypt encrypt`, `/crypt decrypt`)
-open Discord modals. Results and UTF-8 attachments are ephemeral. Password fields
+open Discord modals. Completion guidance and the resulting ciphertext/plaintext are
+sent as separate ephemeral messages. Values are presented in their own code block
+for easy copying; outputs that exceed Discord's 2,000-character message limit are
+provided as ephemeral UTF-8 attachments. Password fields
 are visible on screen; Discord receives modal submissions. Never enter passwords
 in public chat. No plaintext, passwords, ciphertext history or request payloads
 are persisted or logged by this feature.
