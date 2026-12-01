@@ -239,10 +239,11 @@ export const actions: Actions = {
 		const guildId = String(form.get('guildId') || '');
 		const targetId = String(form.get('targetId') || '');
 		const tokenAmount = parseMoney(String(form.get('tokenAmount') || '').trim());
+		const fiatAmount = parseMoney(String(form.get('fiatAmount') || '').trim());
 		const referenceNumber = String(form.get('referenceNumber') || '').trim();
 		const notes = String(form.get('notes') || '').trim();
-		if (!/^\d{17,20}$/.test(targetId) || !tokenAmount)
-			return fail(400, { message: '서버 구성원과 0.01 이상의 소각량을 선택해 주세요.' });
+		if (!/^\d{17,20}$/.test(targetId) || !tokenAmount || !fiatAmount)
+			return fail(400, { message: '서버 구성원, 0.01 이상의 TOKUN 소각량과 준비금 차감액을 입력해 주세요.' });
 		if (referenceNumber.length > 120 || notes.length > 1000)
 			return fail(400, { message: '참조번호 또는 비고가 너무 깁니다.' });
 		const db = await getDB();
@@ -252,7 +253,7 @@ export const actions: Actions = {
 		const member = await getGuildMember(guildId, targetId);
 		if (!member || member.user.bot) return fail(400, { message: '같은 서버의 사용자를 선택해 주세요.' });
 		try {
-			const result = await redeemAndBurn({ guildId, userId: targetId, administratorId: user.id, tokenAmount, referenceNumber, notes });
+			const result = await redeemAndBurn({ guildId, userId: targetId, administratorId: user.id, tokenAmount, fiatAmount, referenceNumber, notes });
 			await sendTransactionNotification(guildId, `🏦 **Reserve-linked burn · 준비금 연계 소각**\n대상: <@${targetId}>\n소각: **${formatMoneyDisplay(tokenAmount)}**\n장부상 준비금 차감: **${formatMoneyDisplay(result.fiatAmount)}**\n처리 관리자: <@${user.id}>`).catch(console.error);
 			return { success: true, message: `${member.nick || member.user.username}님의 ${formatMoneyDisplay(tokenAmount)}을 소각하고 장부상 준비금 ${formatMoneyDisplay(result.fiatAmount)}을 차감했습니다. 환율: ${result.rateBefore ? formatSignificantDigits(result.rateBefore) : '산정 불가'} → ${result.rateAfter ? formatSignificantDigits(result.rateAfter) : '산정 불가'}` };
 		} catch (error) {

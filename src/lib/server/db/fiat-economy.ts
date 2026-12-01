@@ -168,6 +168,7 @@ export async function redeemAndBurn(input: {
 	userId: string;
 	administratorId: string;
 	tokenAmount: string;
+	fiatAmount: string;
 	referenceNumber?: string | null;
 	notes?: string | null;
 }) {
@@ -183,10 +184,10 @@ export async function redeemAndBurn(input: {
 		const reserveBefore = moneyToCents(formatMoney(reserveRows[0]?.amount));
 		const balance = moneyToCents(formatMoney(accountRows[0]?.balance));
 		const tokenAmount = moneyToCents(input.tokenAmount);
+		const fiatAmount = moneyToCents(input.fiatAmount);
 		if (balance < tokenAmount) throw new InvalidRedemptionError();
 		const supplyBefore = moneyToCents(await totalSupply(tx, input.guildId));
 		if (reserveBefore <= 0n || supplyBefore <= 0n) throw new InvalidRedemptionError();
-		const fiatAmount = (tokenAmount * reserveBefore) / supplyBefore;
 		if (fiatAmount < 1n) throw new InvalidRedemptionError();
 		if (reserveBefore < fiatAmount) throw new InsufficientReserveError();
 		const reserveAfter = reserveBefore - fiatAmount;

@@ -171,9 +171,9 @@
 				</form>
 				<form method="POST" action={`?/redeemBurn&guild=${selectedGuild.id}`} class="reserve-burn" onsubmit={(event) => { if (!confirm('선택한 회원의 서버 화폐를 소각하고 대응하는 장부상 준비금을 차감합니다. 실제 현실 재화 지급은 Mountain 외부에서 직접 처리해야 합니다. 계속하시겠습니까?')) event.preventDefault(); }}>
 					<input type="hidden" name="guildId" value={selectedGuild.id} /><input type="hidden" name="targetId" value={target?.id || ''} />
-					<h4>준비금 연계 소각</h4><p>현재 환율로 차감액을 계산하여 화폐 소각·준비금 차감·이력 기록을 하나의 장부 거래로 처리합니다. 현실 재화 지급은 처리하지 않습니다.</p>
+					<h4>준비금 연계 소각</h4><p>소각할 TOKUN과 차감할 준비금 금액을 각각 입력합니다. 화폐 소각·준비금 차감·이력 기록을 하나의 장부 거래로 처리합니다. 현실 재화 지급은 처리하지 않습니다.</p>
 					<label class="search">대상 사용자<input bind:value={query} oninput={schedule} autocomplete="off" placeholder="닉네임 또는 사용자 이름 검색" />{#if searching}<span class="search-state">검색 중…</span>{/if}{#if results.length}<div class="results">{#each results as member}<button type="button" onclick={() => choose(member)}>{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i>{member.username.slice(0, 1)}</i>{/if}<span>{member.username}</span></button>{/each}</div>{/if}</label>
-					<label>소각할 서버 화폐 ({selectedGuild.currencyUnit})<input name="tokenAmount" inputmode="decimal" placeholder="0.01" required /></label><label>참조번호<input name="referenceNumber" maxlength="120" /></label><label>비고<textarea name="notes" maxlength="1000" rows="2"></textarea></label><button class="danger" disabled={!target || !data.fiatEconomy?.enabled}>준비금 연계 소각 확인</button>
+					<label>소각할 서버 화폐 ({selectedGuild.currencyUnit})<input name="tokenAmount" inputmode="decimal" placeholder="0.01" required /></label><label>차감할 준비금 ({data.fiatEconomy?.currencyCode ?? 'KRW'})<input name="fiatAmount" inputmode="decimal" placeholder="0.01" required /></label><label>참조번호<input name="referenceNumber" maxlength="120" /></label><label>비고<textarea name="notes" maxlength="1000" rows="2"></textarea></label><button class="danger" disabled={!target || !data.fiatEconomy?.enabled}>준비금 연계 소각 확인</button>
 				</form>
 			</section>
 			<section class="item-manager">
