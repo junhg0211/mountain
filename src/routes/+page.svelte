@@ -190,6 +190,9 @@
 		{#if data.user}
 			<div class="user">
 				<span>{data.user.username}</span>
+				{#if selectedGuild}<a class="basecamp-button" href={`/crypt?guild=${selectedGuild.id}`}
+						>암호 도구</a
+					>{/if}
 				{#if selectedGuild}<a class="basecamp-button" href={`/world?guild=${selectedGuild.id}`}
 						>Basecamp 입장</a
 					>{/if}

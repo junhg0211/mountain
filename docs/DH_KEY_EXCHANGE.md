@@ -11,10 +11,11 @@ configuration. Existing TOKUCRYPT keys remain required for encryption/decryption
 The previous finite-field decimal key pairs cannot be used in this version; both participants
 must generate new pairs. Already derived old passwords still decrypt existing ciphertext.
 
-1. Each participant runs `/암호 키쌍생성`. Keep the private key secret and exchange only the
-   complete 43-character public key. The private key, public key and guidance each
-   arrive as separate ephemeral messages, with each key in its own code block.
-2. `/암호 공유키생성` takes your private key and your peer's public key. Your own public key is
+1. Each participant runs `/암호 키쌍생성` or uses the authenticated `/crypt` web page. Keep the private key secret and exchange only the
+   complete 43-character public key. Discord sends the private key, public key and
+   guidance as separate ephemeral messages, with each key in its own code block;
+   the web page gives each key a separate copyable code panel.
+2. `/암호 공유키생성` or the web page's shared-key tool takes your private key and your peer's public key. Your own public key is
    computed automatically. There is no group selection or parameter command.
 3. Copy the resulting 43-character password into existing encryption/decryption commands.
    Preserve case and avoid spaces or code fences. A decrypted Discord ID is a claim, not proof
