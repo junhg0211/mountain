@@ -52,8 +52,10 @@ function dhError(error: unknown) {
 	return messages[error.code];
 }
 
-async function requestTransform(cookies: Cookies, request: Request, mode: 'encrypt' | 'decrypt') {
-	const form = await request.formData();
+async function requestTransform(cookies: Cookies, form: FormData) {
+	const mode = String(form.get('mode') || '');
+	if (mode !== 'encrypt' && mode !== 'decrypt')
+		return fail(400, { message: '암호화 또는 복호화 작업을 선택해 주세요.' });
 	const guildId = String(form.get('guildId') || '');
 	const membership = await requireGuildMembership(cookies, guildId);
 	if (!membership)
@@ -97,8 +99,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 };
 
 export const actions: Actions = {
-	encrypt: ({ cookies, request }) => requestTransform(cookies, request, 'encrypt'),
-	decrypt: ({ cookies, request }) => requestTransform(cookies, request, 'decrypt'),
+	transform: async ({ cookies, request }) => requestTransform(cookies, await request.formData()),
 	keypair: async ({ cookies, request }) => {
 		const form = await request.formData();
 		const guildId = String(form.get('guildId') || '');

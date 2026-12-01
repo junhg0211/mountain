@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
+
 	const { data, form } = $props();
 	type CryptoForm = {
 		success?: boolean;
@@ -11,6 +14,15 @@
 	};
 	const result = $derived(form as CryptoForm | null | undefined);
 	let copied = $state<string | null>(null);
+	const enhanceCryptoForm: SubmitFunction = ({ formElement }) => {
+		return async ({ update }) => {
+			await update({ reset: false });
+			for (const field of formElement.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+				'input:not([type="hidden"]), textarea'
+			))
+				field.value = '';
+		};
+	};
 
 	async function copy(value: string, label: string) {
 		try {
@@ -66,21 +78,21 @@
 
 		{#if data.selectedGuildId}
 			<section class="grid">
-				<article class="card">
+				<article class="card transform-card">
 					<div class="card-heading">
 						<div>
 							<p>TOKUCRYPT</p>
-							<h2>암호화</h2>
+							<h2>암호화 · 복호화</h2>
 						</div>
 					</div>
-					<form method="POST" action="?/encrypt">
+					<form method="POST" action="?/transform" use:enhance={enhanceCryptoForm}>
 						<input type="hidden" name="guildId" value={data.selectedGuildId} />
 						<label
-							>원문<textarea
+							>내용 또는 암호문<textarea
 								name="text"
-								maxlength="2800"
+								maxlength="4000"
 								required
-								placeholder="암호화할 내용을 입력하세요."
+								placeholder="암호화할 원문 또는 TK1. 암호문을 입력하세요."
 								autocomplete="off"
 							></textarea></label
 						>
@@ -94,39 +106,11 @@
 								placeholder="별도로 안전하게 보관하세요."
 							/></label
 						>
-						<button type="submit">암호문 생성</button>
-					</form>
-				</article>
-
-				<article class="card">
-					<div class="card-heading">
-						<div>
-							<p>TOKUCRYPT</p>
-							<h2>복호화</h2>
+						<div class="transform-actions">
+							<button type="submit" name="mode" value="encrypt">암호화</button>
+							<button type="submit" name="mode" value="decrypt" class="secondary">복호화</button>
 						</div>
-					</div>
-					<form method="POST" action="?/decrypt">
-						<input type="hidden" name="guildId" value={data.selectedGuildId} />
-						<label
-							>암호문<textarea
-								name="text"
-								maxlength="4000"
-								required
-								placeholder="TK1.으로 시작하는 암호문을 붙여 넣으세요."
-								autocomplete="off"
-							></textarea></label
-						>
-						<label
-							>비밀번호<input
-								name="password"
-								type="password"
-								maxlength="256"
-								required
-								autocomplete="current-password"
-								placeholder="암호화에 사용한 비밀번호"
-							/></label
-						>
-						<button type="submit">원문 복원</button>
+						<p class="input-note">원문은 UTF-8 기준 최대 2,800바이트까지 암호화할 수 있습니다.</p>
 					</form>
 				</article>
 
@@ -138,7 +122,7 @@
 						</div>
 					</div>
 					<p class="description">비밀키는 절대 공유하지 마세요. 공개키만 상대방에게 전달합니다.</p>
-					<form method="POST" action="?/keypair">
+					<form method="POST" action="?/keypair" use:enhance={enhanceCryptoForm}>
 						<input type="hidden" name="guildId" value={data.selectedGuildId} /><button type="submit"
 							>새 키쌍 생성</button
 						>
@@ -152,7 +136,7 @@
 							<h2>공유키 생성</h2>
 						</div>
 					</div>
-					<form method="POST" action="?/shared">
+					<form method="POST" action="?/shared" use:enhance={enhanceCryptoForm}>
 						<input type="hidden" name="guildId" value={data.selectedGuildId} />
 						<label
 							>나의 비밀키<input
@@ -362,6 +346,10 @@
 	.card {
 		min-height: 310px;
 	}
+	.transform-card {
+		grid-column: 1 / -1;
+		min-height: 0;
+	}
 	.card-heading {
 		display: flex;
 		margin-bottom: 18px;
@@ -400,6 +388,24 @@
 	}
 	.card form button {
 		margin-top: 2px;
+	}
+	.transform-actions {
+		display: flex;
+		gap: 10px;
+	}
+	.transform-actions button {
+		flex: 1;
+	}
+	button.secondary {
+		background: #292f3c;
+	}
+	button.secondary:hover {
+		background: #3b4252;
+	}
+	.input-note {
+		margin: 0;
+		color: #8f98a9;
+		font-size: 13px;
 	}
 	.description {
 		color: #a6afbf;
