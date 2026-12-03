@@ -421,6 +421,14 @@ const TABLES = [
 		INDEX member_activity_daily_guild_date_idx (guild_id, activity_date),
 		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	)`,
+	`CREATE TABLE IF NOT EXISTS guild_message_activity_half_hourly (
+		guild_id VARCHAR(255) NOT NULL,
+		activity_date DATE NOT NULL,
+		half_hour_slot TINYINT UNSIGNED NOT NULL,
+		message_count INT UNSIGNED NOT NULL DEFAULT 0,
+		PRIMARY KEY (guild_id, activity_date, half_hour_slot),
+		CHECK (half_hour_slot < 48)
+	)`,
 	`CREATE TABLE IF NOT EXISTS attendance_claims (
 		guild_id VARCHAR(255) NOT NULL,
 		user_id VARCHAR(255) NOT NULL,

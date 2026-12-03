@@ -1,3 +1,5 @@
+import type { RESTGetAPIGuildResult } from 'discord.js';
+
 const API_BASE_URL = 'https://discord.com/api/v10';
 
 export interface DiscordUser {
@@ -128,6 +130,23 @@ export async function getGuildMember(guildId: string, userId: string) {
 	if (response.status === 404) return null;
 	if (!response.ok) throw new Error(`Discord member request failed (${response.status}).`);
 	return (await response.json()) as DiscordGuildMember;
+}
+
+export async function getLiveGuildMembership(guildId: string, userId: string) {
+	const member = await getGuildMember(guildId, userId);
+	if (!member) return null;
+	const response = await fetch(`${API_BASE_URL}/guilds/${guildId}`, {
+		headers: { Authorization: botAuthorization() }
+	});
+	if (!response.ok) throw new Error(`Discord guild request failed (${response.status}).`);
+	const guild = (await response.json()) as Pick<RESTGetAPIGuildResult, 'owner_id' | 'roles'>;
+	const roleIds = new Set(member.roles);
+	roleIds.add(guildId); // The @everyone role uses the guild ID.
+	let permissions = 0n;
+	for (const role of guild.roles) {
+		if (roleIds.has(role.id)) permissions |= BigInt(role.permissions);
+	}
+	return { isOwner: guild.owner_id === userId, permissions: permissions.toString() };
 }
 
 export async function getGuildRoles(guildId: string): Promise<DiscordRole[]> {

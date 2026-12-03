@@ -28,9 +28,11 @@ import {
 } from '$lib/server/db/guild-settings';
 import { canManageGuild } from '$lib/server/db/user-guilds';
 import { ensureUser } from '$lib/server/db/users';
+import { getGuildMessageActivity } from '$lib/server/db/member-activity';
 import {
 	getGuildMember,
 	getGuildTextChannels,
+	getLiveGuildMembership,
 	removeGuildMemberRole
 } from '$lib/server/discord/users';
 import { getGuildRoles } from '$lib/server/discord/users';
@@ -50,6 +52,19 @@ import { selectGuildContext } from '$lib/server/guild-context';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
+
+async function loadMessageActivity(guildId: string, userId: string) {
+	try {
+		const membership = await getLiveGuildMembership(guildId, userId);
+		if (!membership || (!membership.isOwner && !canManageGuild(membership.permissions))) {
+			return { status: 'forbidden' } as const;
+		}
+		return { status: 'ready', ...(await getGuildMessageActivity(guildId)) } as const;
+	} catch (error) {
+		console.error(`Message activity lookup failed for ${guildId}:`, error);
+		return { status: 'unavailable' } as const;
+	}
+}
 
 export const load: PageServerLoad = async ({ cookies, url }) => {
 	const user = await getSessionUser(cookies);
@@ -117,13 +132,14 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	const totalSupply = selectedGuildId ? await getTotalSupply(selectedGuildId) : '0.00';
 	const channels = selectedGuildId ? await getGuildTextChannels(selectedGuildId) : [];
 	const transactions = selectedGuildId ? await getGuildTransactions(selectedGuildId) : [];
-	const [roles, rolePlans, items] = selectedGuildId
+	const [roles, rolePlans, items, messageActivity] = selectedGuildId
 		? await Promise.all([
 				getGuildRoles(selectedGuildId),
 				listRolePlans(selectedGuildId, true),
-				listItemDefinitions(selectedGuildId, true)
+				listItemDefinitions(selectedGuildId, true),
+				loadMessageActivity(selectedGuildId, user.id)
 			])
-		: [[], [], []];
+		: [[], [], [], null];
 	const fiatEconomy = selectedGuildId ? await getFiatEconomy(selectedGuildId) : null;
 	return {
 		user,
@@ -135,7 +151,8 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		roles: roles.filter((role) => !role.managed && role.name !== '@everyone'),
 		rolePlans,
 		items,
-		fiatEconomy
+		fiatEconomy,
+		messageActivity
 	};
 };
 

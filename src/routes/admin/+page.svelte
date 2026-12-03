@@ -1,4 +1,5 @@
 <script lang="ts">
+	import GuildMessageActivity from '$lib/components/GuildMessageActivity.svelte';
 	import { formatMoneyDisplay, formatSignificantDigits } from '$lib/economy/money-display';
 	const { data, form } = $props();
 	const selectedGuild = $derived(
@@ -147,6 +148,20 @@
 				<div class="overview-metric"><span>현재 장부상 준비금</span><strong>{formatMoneyDisplay(data.fiatEconomy?.reserveAmount ?? '0.00')} {data.fiatEconomy?.currencyCode ?? 'KRW'}</strong><small>서버 운영자 신고 기준</small></div>
 				<div class="overview-metric"><span>현재 환율</span><strong>{data.fiatEconomy?.enabled ? (data.fiatEconomy.exchangeRate ? formatSignificantDigits(data.fiatEconomy.exchangeRate) : '산정 불가') : '연동 비활성'}</strong><small>{data.fiatEconomy?.enabled && data.fiatEconomy.exchangeRate ? `${data.fiatEconomy.currencyCode}/${selectedGuild.currencyUnit}` : '장부상 준비금 ÷ 전체 유통량'}</small></div>
 			</div>
+			<section class="message-activity" aria-labelledby="message-activity-heading">
+				<h3 id="message-activity-heading">요일·시간대별 메시지 통계</h3>
+				{#if data.messageActivity?.status === 'ready'}
+					<GuildMessageActivity
+						startDate={data.messageActivity.startDate}
+						endDate={data.messageActivity.endDate}
+						counts={data.messageActivity.counts}
+					/>
+				{:else if data.messageActivity?.status === 'forbidden'}
+					<p>통계를 보려면 Discord 서버 관리 권한이 필요합니다.</p>
+				{:else}
+					<p>메시지 통계를 불러올 수 없습니다.</p>
+				{/if}
+			</section>
 			<section class="fiat-economy">
 				<div class="fiat-heading">
 					<div><span>REPORTED RESERVE LEDGER</span><h3>현실화폐 연동</h3></div>
@@ -748,6 +763,19 @@
 	}
 	.card h2 {
 		font-size: 28px;
+	}
+	.message-activity {
+		margin: 28px 0;
+		padding-top: 20px;
+		border-top: 1px solid #242a35;
+	}
+	.message-activity h3 {
+		margin: 0;
+		font-size: 21px;
+	}
+	.message-activity > p {
+		color: #a9b2c3;
+		font-size: 13px;
 	}
 	.economy-overview {
 		display: grid;
