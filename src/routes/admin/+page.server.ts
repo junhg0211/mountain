@@ -28,11 +28,9 @@ import {
 } from '$lib/server/db/guild-settings';
 import { canManageGuild } from '$lib/server/db/user-guilds';
 import { ensureUser } from '$lib/server/db/users';
-import { getGuildMessageActivity } from '$lib/server/db/member-activity';
 import {
 	getGuildMember,
 	getGuildTextChannels,
-	getLiveGuildMembership,
 	removeGuildMemberRole
 } from '$lib/server/discord/users';
 import { getGuildRoles } from '$lib/server/discord/users';
@@ -49,22 +47,10 @@ import {
 import { moneyToCents, parseMoney } from '$lib/server/economy/money';
 import { formatMoneyDisplay, formatSignificantDigits } from '$lib/economy/money-display';
 import { selectGuildContext } from '$lib/server/guild-context';
+import { loadGuildMessageActivity } from '$lib/server/guild-message-activity';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-
-async function loadMessageActivity(guildId: string, userId: string) {
-	try {
-		const membership = await getLiveGuildMembership(guildId, userId);
-		if (!membership || (!membership.isOwner && !canManageGuild(membership.permissions))) {
-			return { status: 'forbidden' } as const;
-		}
-		return { status: 'ready', ...(await getGuildMessageActivity(guildId)) } as const;
-	} catch (error) {
-		console.error(`Message activity lookup failed for ${guildId}:`, error);
-		return { status: 'unavailable' } as const;
-	}
-}
 
 export const load: PageServerLoad = async ({ cookies, url }) => {
 	const user = await getSessionUser(cookies);
@@ -137,7 +123,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 				getGuildRoles(selectedGuildId),
 				listRolePlans(selectedGuildId, true),
 				listItemDefinitions(selectedGuildId, true),
-				loadMessageActivity(selectedGuildId, user.id)
+				loadGuildMessageActivity(selectedGuildId, user.id)
 			])
 		: [[], [], [], null];
 	const fiatEconomy = selectedGuildId ? await getFiatEconomy(selectedGuildId) : null;

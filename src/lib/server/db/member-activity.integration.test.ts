@@ -4,6 +4,7 @@ import { closeDB, getDB } from '$lib/server/db';
 import {
 	getGuildMessageActivity,
 	getMemberActivityRanking,
+	recentActivityDateRange,
 	recordMessageActivity
 } from './member-activity';
 
@@ -39,13 +40,20 @@ integration(
 				record('2026-05-03T15:00:00Z', otherGuildId)
 			]);
 
-			const { startDate, endDate, counts } = await getGuildMessageActivity(guildId, now);
+			const range = recentActivityDateRange(now);
+			const { startDate, endDate, counts } = await getGuildMessageActivity(guildId, range);
 			expect([startDate, endDate]).toEqual(['2026-04-12', '2026-05-11']);
 			expect(counts.map((day) => day.length)).toEqual(Array(7).fill(48));
 			expect(counts[0].slice(0, 3)).toEqual([3, 1, 0]);
 			expect(counts[6][47]).toBe(1);
 			expect(counts.flat().reduce((sum, count) => sum + count, 0)).toBe(5);
-			expect((await getGuildMessageActivity(otherGuildId, now)).counts[0][0]).toBe(1);
+			expect((await getGuildMessageActivity(otherGuildId, range)).counts[0][0]).toBe(1);
+			const singleDay = await getGuildMessageActivity(guildId, {
+				startDate: '2026-05-04',
+				endDate: '2026-05-04'
+			});
+			expect(singleDay.counts[0].slice(0, 2)).toEqual([2, 1]);
+			expect(singleDay.counts.flat().reduce((sum, count) => sum + count, 0)).toBe(3);
 			const ranking = await getMemberActivityRanking(guildId, startDate, endDate);
 			expect(ranking[0].messageCount).toBe(9);
 		} finally {

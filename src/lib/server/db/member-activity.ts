@@ -38,11 +38,18 @@ export async function recordMessageActivity(guildId: string, userId: string, now
 	});
 }
 
-export async function getGuildMessageActivity(guildId: string, now = new Date()) {
+export function recentActivityDateRange(now = new Date()) {
 	const endDate = koreanActivityDate(now);
 	const start = new Date(`${endDate}T00:00:00Z`);
 	start.setUTCDate(start.getUTCDate() - 29);
 	const startDate = start.toISOString().slice(0, 10);
+	return { startDate, endDate };
+}
+
+export async function getGuildMessageActivity(
+	guildId: string,
+	{ startDate, endDate }: ReturnType<typeof recentActivityDateRange>
+) {
 	const db = await getDB();
 	const rows = await db`
 		SELECT WEEKDAY(activity_date) AS weekday, half_hour_slot, SUM(message_count) AS message_count

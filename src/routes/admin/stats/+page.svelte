@@ -1,4 +1,6 @@
 <script lang="ts">
+	import GuildMessageActivity from '$lib/components/GuildMessageActivity.svelte';
+
 	const { data } = $props();
 	type Guild = { id: string; name: string };
 	type RankingMember = (typeof data.ranking)[number];
@@ -28,7 +30,7 @@
 	<section class="heading">
 		<div>
 			<p>COMMUNITY ACTIVITY</p>
-			<h1>서버 참여 순위</h1>
+			<h1>서버 참여 통계</h1>
 		</div>
 		<form method="GET">
 			<label
@@ -59,6 +61,10 @@
 						: '확인 불가'}</strong
 				>
 			</article>
+		</section>
+		<section class="card message-activity-card" aria-labelledby="message-activity-heading">
+			<h2 id="message-activity-heading">요일·시간대별 메시지 통계</h2>
+			<GuildMessageActivity activity={data.messageActivity} />
 		</section>
 		<section class="card">
 			<div class="card-heading">
@@ -235,6 +241,9 @@
 	}
 	.card {
 		padding: 24px;
+	}
+	.message-activity-card {
+		margin-bottom: 18px;
 	}
 	.inactive-card {
 		margin-top: 18px;

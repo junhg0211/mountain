@@ -150,17 +150,7 @@
 			</div>
 			<section class="message-activity" aria-labelledby="message-activity-heading">
 				<h3 id="message-activity-heading">요일·시간대별 메시지 통계</h3>
-				{#if data.messageActivity?.status === 'ready'}
-					<GuildMessageActivity
-						startDate={data.messageActivity.startDate}
-						endDate={data.messageActivity.endDate}
-						counts={data.messageActivity.counts}
-					/>
-				{:else if data.messageActivity?.status === 'forbidden'}
-					<p>통계를 보려면 Discord 서버 관리 권한이 필요합니다.</p>
-				{:else}
-					<p>메시지 통계를 불러올 수 없습니다.</p>
-				{/if}
+				<GuildMessageActivity activity={data.messageActivity} />
 			</section>
 			<section class="fiat-economy">
 				<div class="fiat-heading">
@@ -772,10 +762,6 @@
 	.message-activity h3 {
 		margin: 0;
 		font-size: 21px;
-	}
-	.message-activity > p {
-		color: #a9b2c3;
-		font-size: 13px;
 	}
 	.economy-overview {
 		display: grid;

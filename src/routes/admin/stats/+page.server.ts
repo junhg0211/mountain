@@ -1,18 +1,21 @@
 import { getSessionUser } from '$lib/server/auth';
 import { getDB } from '$lib/server/db';
-import { getMemberActivityRanking, koreanActivityDate } from '$lib/server/db/member-activity';
+import { getMemberActivityRanking, recentActivityDateRange } from '$lib/server/db/member-activity';
 import { canManageGuild } from '$lib/server/db/user-guilds';
 import { getGuildMembers } from '$lib/server/discord/users';
 import { selectGuildContext } from '$lib/server/guild-context';
+import { loadGuildMessageActivity } from '$lib/server/guild-message-activity';
 import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_PATTERN = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 
-function daysBefore(date: string, days: number) {
-	const value = new Date(`${date}T12:00:00+09:00`);
-	value.setUTCDate(value.getUTCDate() - days);
-	return koreanActivityDate(value);
+function readDate(value: string | null, fallback: string) {
+	if (!value || !DATE_PATTERN.test(value)) return fallback;
+	const date = new Date(`${value}T00:00:00Z`);
+	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+		? value
+		: fallback;
 }
 
 export const load: PageServerLoad = async ({ cookies, url }) => {
@@ -34,17 +37,16 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	const selectedGuildId = selectGuildContext(cookies, url.searchParams.get('guild'), guilds, {
 		preserveInvalidStoredSelection: true
 	});
-	const today = koreanActivityDate();
-	let startDate = DATE_PATTERN.test(url.searchParams.get('start') || '')
-		? url.searchParams.get('start')!
-		: daysBefore(today, 29);
-	let endDate = DATE_PATTERN.test(url.searchParams.get('end') || '')
-		? url.searchParams.get('end')!
-		: today;
+	const defaults = recentActivityDateRange();
+	let startDate = readDate(url.searchParams.get('start'), defaults.startDate);
+	let endDate = readDate(url.searchParams.get('end'), defaults.endDate);
 	if (startDate > endDate) [startDate, endDate] = [endDate, startDate];
-	const ranking = selectedGuildId
-		? await getMemberActivityRanking(selectedGuildId, startDate, endDate)
-		: [];
+	const [ranking, messageActivity] = selectedGuildId
+		? await Promise.all([
+				getMemberActivityRanking(selectedGuildId, startDate, endDate),
+				loadGuildMessageActivity(selectedGuildId, user.id, { startDate, endDate })
+			])
+		: [[], null];
 	let members: Awaited<ReturnType<typeof getGuildMembers>> = [];
 	let memberListAvailable = true;
 	if (selectedGuildId) {
@@ -74,6 +76,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		startDate,
 		endDate,
 		ranking,
+		messageActivity,
 		nonParticipants,
 		memberListAvailable
 	};
