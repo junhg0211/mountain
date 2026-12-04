@@ -2,10 +2,12 @@ import { expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { closeDB, getDB } from '$lib/server/db';
 import {
-	getGuildMessageActivity,
+	getGuildActivityScores,
 	getMemberActivityRanking,
 	recentActivityDateRange,
-	recordMessageActivity
+	recordMessageActivity,
+	recordReactionActivity,
+	recordVoiceActivity
 } from './member-activity';
 
 const integration = process.env.RUN_MESSAGE_ACTIVITY_DB_TESTS === '1' ? test : test.skip;
@@ -41,19 +43,19 @@ integration(
 			]);
 
 			const range = recentActivityDateRange(now);
-			const { startDate, endDate, counts } = await getGuildMessageActivity(guildId, range);
+			const { startDate, endDate, scores } = await getGuildActivityScores(guildId, range);
 			expect([startDate, endDate]).toEqual(['2026-04-12', '2026-05-11']);
-			expect(counts.map((day) => day.length)).toEqual(Array(7).fill(48));
-			expect(counts[0].slice(0, 3)).toEqual([3, 1, 0]);
-			expect(counts[6][47]).toBe(1);
-			expect(counts.flat().reduce((sum, count) => sum + count, 0)).toBe(5);
-			expect((await getGuildMessageActivity(otherGuildId, range)).counts[0][0]).toBe(1);
-			const singleDay = await getGuildMessageActivity(guildId, {
+			expect(scores.map((day) => day.length)).toEqual(Array(7).fill(48));
+			expect(scores[0].slice(0, 3)).toEqual([3, 1, 0]);
+			expect(scores[6][47]).toBe(1);
+			expect(scores.flat().reduce((sum, score) => sum + score, 0)).toBe(5);
+			expect((await getGuildActivityScores(otherGuildId, range)).scores[0][0]).toBe(1);
+			const singleDay = await getGuildActivityScores(guildId, {
 				startDate: '2026-05-04',
 				endDate: '2026-05-04'
 			});
-			expect(singleDay.counts[0].slice(0, 2)).toEqual([2, 1]);
-			expect(singleDay.counts.flat().reduce((sum, count) => sum + count, 0)).toBe(3);
+			expect(singleDay.scores[0].slice(0, 2)).toEqual([2, 1]);
+			expect(singleDay.scores.flat().reduce((sum, score) => sum + score, 0)).toBe(3);
 			const ranking = await getMemberActivityRanking(guildId, startDate, endDate);
 			expect(ranking[0].messageCount).toBe(9);
 		} finally {
@@ -63,3 +65,52 @@ integration(
 		}
 	}
 );
+
+integration('scores each member’s voice milestones and each distinct reaction', async () => {
+	if (!process.env.DB_NAME?.startsWith('mountain_message_activity_test')) {
+		throw new Error('Use a DB_NAME beginning with mountain_message_activity_test.');
+	}
+	const db = await getDB();
+	const guildId = randomUUID();
+	const otherGuildId = randomUUID();
+	const first = randomUUID();
+	const second = randomUUID();
+	const range = { startDate: '2026-05-03', endDate: '2026-05-04' };
+	const voice = (userId: string, seconds: number, end: string) =>
+		recordVoiceActivity(guildId, userId, seconds, new Date(end));
+	const react = (userId: string, emoji: string, time: string, guild = guildId) =>
+		recordReactionActivity(guild, userId, 'fixture-message', emoji, new Date(time));
+
+	try {
+		await db`INSERT INTO users (id, username) VALUES (${first}, 'First'), (${second}, 'Second')`;
+		await voice(first, 30, '2026-05-03T14:59:30Z');
+		await voice(second, 15, '2026-05-03T14:59:30Z');
+		expect((await getGuildActivityScores(guildId, range)).scores[6][47]).toBe(0);
+		await voice(first, 15, '2026-05-03T14:59:45Z');
+		await voice(second, 30, '2026-05-03T15:00:00Z'); // Point at Seoul midnight.
+		await voice(second, 90, '2026-05-03T15:30:10Z'); // One point before and one after 00:30.
+		await recordMessageActivity(guildId, first, new Date('2026-05-03T15:30:30Z'));
+		await Promise.all([
+			react(first, '👍', '2026-05-03T15:30:40Z'),
+			react(first, '👍', '2026-05-03T15:30:40Z'),
+			react(first, '😀', '2026-05-03T15:30:40Z'),
+			react(second, '👍', '2026-05-03T15:30:40Z'),
+			react(first, '👍', '2026-05-03T15:30:40Z', otherGuildId)
+		]);
+		await react(first, '👍', '2026-05-03T16:00:00Z'); // Re-adding does not award more points.
+
+		const { scores } = await getGuildActivityScores(guildId, range);
+		expect(scores[6][47]).toBe(1);
+		expect(scores[0].slice(0, 3)).toEqual([2, 17, 0]);
+		expect((await getGuildActivityScores(otherGuildId, range)).scores[0][1]).toBe(5);
+		const ranking = await getMemberActivityRanking(guildId, range.startDate, range.endDate);
+		expect(ranking[0].participationScore).toBe(3);
+		expect(ranking[1].participationScore).toBe(2);
+	} finally {
+		await db`DELETE FROM guild_activity_reactions WHERE guild_id IN (${guildId}, ${otherGuildId})`;
+		await db`DELETE FROM guild_activity_score_half_hourly WHERE guild_id IN (${guildId}, ${otherGuildId})`;
+		await db`DELETE FROM guild_message_activity_half_hourly WHERE guild_id=${guildId}`;
+		await db`DELETE FROM users WHERE id IN (${first}, ${second})`;
+		await closeDB();
+	}
+});

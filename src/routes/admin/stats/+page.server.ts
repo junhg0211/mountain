@@ -4,7 +4,7 @@ import { getMemberActivityRanking, recentActivityDateRange } from '$lib/server/d
 import { canManageGuild } from '$lib/server/db/user-guilds';
 import { getGuildMembers } from '$lib/server/discord/users';
 import { selectGuildContext } from '$lib/server/guild-context';
-import { loadGuildMessageActivity } from '$lib/server/guild-message-activity';
+import { loadGuildActivityScores } from '$lib/server/guild-activity-scores';
 import { redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
@@ -41,10 +41,10 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	let startDate = readDate(url.searchParams.get('start'), defaults.startDate);
 	let endDate = readDate(url.searchParams.get('end'), defaults.endDate);
 	if (startDate > endDate) [startDate, endDate] = [endDate, startDate];
-	const [ranking, messageActivity] = selectedGuildId
+	const [ranking, activityScores] = selectedGuildId
 		? await Promise.all([
 				getMemberActivityRanking(selectedGuildId, startDate, endDate),
-				loadGuildMessageActivity(selectedGuildId, user.id, { startDate, endDate })
+				loadGuildActivityScores(selectedGuildId, user.id, { startDate, endDate })
 			])
 		: [[], null];
 	let members: Awaited<ReturnType<typeof getGuildMembers>> = [];
@@ -76,7 +76,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		startDate,
 		endDate,
 		ranking,
-		messageActivity,
+		activityScores,
 		nonParticipants,
 		memberListAvailable
 	};

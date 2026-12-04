@@ -1,5 +1,5 @@
 <script lang="ts">
-	import GuildMessageActivity from '$lib/components/GuildMessageActivity.svelte';
+	import GuildActivityHeatmap from '$lib/components/GuildActivityHeatmap.svelte';
 
 	const { data } = $props();
 	type Guild = { id: string; name: string };
@@ -62,9 +62,9 @@
 				>
 			</article>
 		</section>
-		<section class="card message-activity-card" aria-labelledby="message-activity-heading">
-			<h2 id="message-activity-heading">요일·시간대별 메시지 통계</h2>
-			<GuildMessageActivity activity={data.messageActivity} />
+		<section class="card activity-heatmap-card" aria-labelledby="activity-heatmap-heading">
+			<h2 id="activity-heatmap-heading">요일·시간대별 활동 점수</h2>
+			<GuildActivityHeatmap activity={data.activityScores} />
 		</section>
 		<section class="card">
 			<div class="card-heading">
@@ -242,7 +242,7 @@
 	.card {
 		padding: 24px;
 	}
-	.message-activity-card {
+	.activity-heatmap-card {
 		margin-bottom: 18px;
 	}
 	.inactive-card {

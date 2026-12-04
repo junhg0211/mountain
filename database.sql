@@ -385,6 +385,29 @@ CREATE TABLE IF NOT EXISTS guild_message_activity_half_hourly (
     CHECK (half_hour_slot < 48)
 );
 
+CREATE TABLE IF NOT EXISTS guild_activity_score_half_hourly (
+    guild_id VARCHAR(255) NOT NULL,
+    activity_date DATE NOT NULL,
+    half_hour_slot TINYINT UNSIGNED NOT NULL,
+    score BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (guild_id, activity_date, half_hour_slot),
+    CHECK (half_hour_slot < 48)
+);
+
+CREATE TABLE IF NOT EXISTS member_voice_score_progress (
+    guild_id VARCHAR(255) NOT NULL,
+    user_id VARCHAR(255) NOT NULL,
+    tracked_seconds BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (guild_id, user_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS guild_activity_reactions (
+    guild_id VARCHAR(255) NOT NULL,
+    reaction_key BINARY(32) NOT NULL,
+    PRIMARY KEY (guild_id, reaction_key)
+);
+
 CREATE TABLE IF NOT EXISTS attendance_claims (
     guild_id VARCHAR(255) NOT NULL,
     user_id VARCHAR(255) NOT NULL,

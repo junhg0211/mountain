@@ -4,6 +4,7 @@ import {
 	Client,
 	Events,
 	ApplicationCommandType,
+	GatewayDispatchEvents,
 	GatewayIntentBits,
 	MessageFlags,
 	REST,
@@ -43,7 +44,7 @@ import {
 	startAttendanceReminderScheduler,
 	stopAttendanceReminderScheduler
 } from './attendance-reminders';
-import { handleMemberMessage } from './member-activity';
+import { handleMemberMessage, handleMemberReaction } from './member-activity';
 import { startDailyMemoryScheduler, stopDailyMemoryScheduler } from './daily-memories';
 import { handleMemoryButton, handleMemoryModal } from './memory-interactions';
 
@@ -195,6 +196,7 @@ async function start() {
 			intents: [
 				GatewayIntentBits.Guilds,
 				GatewayIntentBits.GuildMessages,
+				GatewayIntentBits.GuildMessageReactions,
 				GatewayIntentBits.GuildVoiceStates
 			]
 		});
@@ -208,6 +210,11 @@ async function start() {
 		client.on(Events.MessageCreate, (message) => {
 			void handleMemberMessage(message).catch((error) =>
 				console.error('Message activity recording failed:', error)
+			);
+		});
+		client.ws.on(GatewayDispatchEvents.MessageReactionAdd, (reaction) => {
+			void handleMemberReaction(reaction).catch((error) =>
+				console.error('Reaction activity recording failed:', error)
 			);
 		});
 		bindInteractionHandler(client);

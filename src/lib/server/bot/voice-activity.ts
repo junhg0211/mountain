@@ -48,8 +48,14 @@ async function runScan(client: Client) {
 						member.user.displayAvatarURL()
 					);
 					if (elapsedActivitySeconds > 0) {
-						await recordVoiceActivity(guild.id, member.id, elapsedActivitySeconds, new Date(now));
-						presence.activitySince += elapsedActivitySeconds * 1000;
+						const activityEnd = presence.activitySince + elapsedActivitySeconds * 1000;
+						await recordVoiceActivity(
+							guild.id,
+							member.id,
+							elapsedActivitySeconds,
+							new Date(activityEnd)
+						);
+						presence.activitySince = activityEnd;
 					}
 					if (rewardDue && settings.reward !== '0.00' && settings.dailyCap !== '0.00') {
 						await awardVoiceActivity({

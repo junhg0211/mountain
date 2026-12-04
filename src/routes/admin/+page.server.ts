@@ -47,7 +47,7 @@ import {
 import { moneyToCents, parseMoney } from '$lib/server/economy/money';
 import { formatMoneyDisplay, formatSignificantDigits } from '$lib/economy/money-display';
 import { selectGuildContext } from '$lib/server/guild-context';
-import { loadGuildMessageActivity } from '$lib/server/guild-message-activity';
+import { loadGuildActivityScores } from '$lib/server/guild-activity-scores';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Cookies } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -118,12 +118,12 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	const totalSupply = selectedGuildId ? await getTotalSupply(selectedGuildId) : '0.00';
 	const channels = selectedGuildId ? await getGuildTextChannels(selectedGuildId) : [];
 	const transactions = selectedGuildId ? await getGuildTransactions(selectedGuildId) : [];
-	const [roles, rolePlans, items, messageActivity] = selectedGuildId
+	const [roles, rolePlans, items, activityScores] = selectedGuildId
 		? await Promise.all([
 				getGuildRoles(selectedGuildId),
 				listRolePlans(selectedGuildId, true),
 				listItemDefinitions(selectedGuildId, true),
-				loadGuildMessageActivity(selectedGuildId, user.id)
+				loadGuildActivityScores(selectedGuildId, user.id)
 			])
 		: [[], [], [], null];
 	const fiatEconomy = selectedGuildId ? await getFiatEconomy(selectedGuildId) : null;
@@ -138,7 +138,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		rolePlans,
 		items,
 		fiatEconomy,
-		messageActivity
+		activityScores
 	};
 };
 
