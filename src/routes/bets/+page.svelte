@@ -1,169 +1,258 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import Live from '$lib/components/CbpLive.svelte';
+	import FluerAmount from '$lib/components/FluerAmount.svelte';
+	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
-	import { displayFluer, statusLabel } from '$lib/economy/fluer-display';
+
 	let { data, form } = $props();
+	let pending = $state(false);
+	let actionUrl = $derived((action: string) => `?/${action}&guild=${data.guildId}`);
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (pending) return cancel();
+		pending = true;
+		return async ({ update }) => {
+			try {
+				await update();
+			} finally {
+				pending = false;
+			}
+		};
+	};
 </script>
+
+{#snippet formKeys(requestId = false)}
+	<input type="hidden" name="guildId" value={data.guildId} />
+	{#if requestId}<input type="hidden" name="requestId" value={data.requestId} />{/if}
+{/snippet}
 
 <svelte:head><title>Fluer 베팅 대시보드 · Mountain</title></svelte:head>
 
 <Live guildId={data.guildId} />
-<main class="cbp stack">
-	<header class="topline">
-		<h1>베팅 대시보드</h1>
-		<a href={data.guildId ? `/?guild=${data.guildId}` : '/'}>경제 대시보드</a>
-	</header>
-
-	{#if !data.guildId}
-		<p>이용 가능한 서버가 없습니다.</p>
-	{:else}
-		<div class="topline">
-			<form method="GET" class="controls">
-				<label
-					>Discord 서버
-					<select name="guild" value={data.guildId}>
-						{#each data.guilds as guild}<option value={guild.id}>{guild.name}</option>{/each}
-					</select>
-				</label>
-				<button>전환</button>
-			</form>
-			{#if !data.maintenance}
-				<form method="POST" action={`?/create&guild=${data.guildId}`} class="controls" use:enhance>
-					<input type="hidden" name="guildId" value={data.guildId} />
-					<input type="hidden" name="requestId" value={data.requestId} />
-					<label>새 게임 이름<input name="title" maxlength="80" required /></label>
-					<button>게임 개설</button>
+<main class="cbp page-flow">
+	<header class="page-header">
+		<a class="back-link" href={data.guildId ? `/?guild=${data.guildId}` : '/'}
+			><span aria-hidden="true">←</span> 경제 대시보드</a
+		>
+		<div class="section-heading page-title">
+			<h1>베팅 대시보드</h1>
+			{#if data.guildId}
+				<form method="GET" class="server-select form-inline">
+					<label
+						>Discord 서버
+						<select name="guild" value={data.guildId}>
+							{#each data.guilds as guild (guild.id)}<option value={guild.id}>{guild.name}</option
+								>{/each}
+						</select>
+					</label>
+					<button>전환</button>
 				</form>
 			{/if}
 		</div>
+	</header>
 
+	{#if !data.guildId}
+		<div class="panel empty">이용 가능한 서버가 없습니다.</div>
+	{:else}
 		{#if form?.message}<p class="notice" role="status">{form.message}</p>{/if}
+
 		{#if data.personal}
-			<section class="panel stack-compact">
-				<h2>내 Fluer 지갑</h2>
-				<dl class="metrics number">
-					<div>
+			<section class="panel wallet-panel" aria-labelledby="wallet-title">
+				<header class="section-heading panel-heading">
+					<h2 id="wallet-title">내 Fluer 지갑</h2>
+					{#if data.personal.purchaseEnabled && !form?.quote && data.personal.purchasePrice}
+						<form
+							method="POST"
+							action={actionUrl('quote')}
+							use:enhance={submit}
+							class="form-inline"
+						>
+							{@render formKeys()}
+							<span class="muted price-caption"
+								>{data.personal.purchasePrice} TOKUN → <FluerAmount
+									value={data.personal.purchaseQuantity}
+								/></span
+							>
+							<button class="button-primary" disabled={pending}>Fluer 구매</button>
+						</form>
+					{:else if !data.personal.purchaseEnabled}
+						<span class="muted">구매 중지</span>
+					{/if}
+				</header>
+
+				<dl class="metric-grid wallet-metrics">
+					<div class="metric metric-featured">
 						<dt>잔액</dt>
-						<dd>{displayFluer(data.personal.balance)}</dd>
+						<dd><FluerAmount value={data.personal.balance} /></dd>
 					</div>
-					<div>
+					<div class="metric">
 						<dt>오늘 베팅액</dt>
-						<dd>{displayFluer(data.personal.wagered)}</dd>
+						<dd><FluerAmount value={data.personal.wagered} /></dd>
 					</div>
-					<div>
+					<div class="metric">
 						<dt>남은 일일 한도</dt>
-						<dd>{displayFluer(data.personal.allowance)}</dd>
+						<dd><FluerAmount value={data.personal.allowance} /></dd>
 					</div>
-					<div>
+					<div class="metric">
 						<dt>구매율</dt>
-						<dd>{displayFluer(data.personal.purchaseRate)}/TOKUN</dd>
+						<dd><FluerAmount value={data.personal.purchaseRate} perTokun /></dd>
 					</div>
 				</dl>
-				<p class="muted">
-					한국 시간 기준 · 일일 베팅 한도 {displayFluer(data.personal.dailyLimit)} · 출석 보상 {displayFluer(
-						data.personal.attendanceReward
-					)}
-				</p>
-				<p class="muted">
-					총유통량 {displayFluer(data.personal.totalSupply)} · 누적 발행 {displayFluer(
-						data.personal.totalMinted
-					)} · 누적 소각 {displayFluer(data.personal.totalBurned)}
-				</p>
+
+				<div class="wallet-policy">
+					<p>
+						일일 베팅 한도 <strong><FluerAmount value={data.personal.dailyLimit} /></strong>
+						<span class="policy-note">한국 시간 기준</span>
+					</p>
+					<p>출석 보상 <strong><FluerAmount value={data.personal.attendanceReward} /></strong></p>
+					{#if data.personal.purchaseLimit !== null}
+						<p>
+							일일 구매 한도 <strong><FluerAmount value={data.personal.purchaseLimit} /></strong>
+						</p>
+					{/if}
+				</div>
+
 				{#if form?.quote}
 					<form
 						method="POST"
-						action={`?/purchase&guild=${data.guildId}`}
-						class="notice stack-compact"
-						use:enhance
+						action={actionUrl('purchase')}
+						class="notice section-heading"
+						use:enhance={submit}
 					>
-						<input type="hidden" name="guildId" value={data.guildId} />
+						{@render formKeys()}
 						<input type="hidden" name="quoteId" value={form.quote.id} />
-						<p>
-							{form.quote.price} TOKUN을 소각하고 {displayFluer(form.quote.quantity)}를 받습니다.
-							역환전은 불가능합니다.
-						</p>
-						<div class="controls">
-							<button>구매 확인</button><a href={`/bets?guild=${data.guildId}`}>취소</a>
+						<div class="compact-flow">
+							<strong>{form.quote.price} TOKUN → <FluerAmount value={form.quote.quantity} /></strong
+							>
+							<p>TOKUN은 구매 시 소각되며 역환전할 수 없습니다.</p>
+						</div>
+						<div class="form-inline">
+							<a class="quiet-link" href={`/bets?guild=${data.guildId}`}>취소</a>
+							<button class="button-primary" disabled={pending}>구매 확인</button>
 						</div>
 					</form>
-				{:else if data.personal.purchaseEnabled}
-					<form method="POST" action={`?/quote&guild=${data.guildId}`} use:enhance class="controls">
-						<input type="hidden" name="guildId" value={data.guildId} />
-						<button>구매 견적</button>
-						<span class="muted"
-							>{data.personal.purchasePrice} TOKUN → {displayFluer(
-								data.personal.purchaseQuantity
-							)}</span
-						>
-						{#if data.personal.purchaseLimit !== null}
-							<small>하루 최대 구매량 {displayFluer(data.personal.purchaseLimit)}</small>
-						{/if}
-					</form>
-				{:else}
-					<p class="muted">TOKUN 구매가 중지되어 있습니다.</p>
 				{/if}
-				<details>
-					<summary>Fluer 송금</summary>
-					<form
-						method="POST"
-						action={`?/transfer&guild=${data.guildId}`}
-						use:enhance
-						class="controls"
-					>
-						<input type="hidden" name="guildId" value={data.guildId} />
-						<input type="hidden" name="requestId" value={data.requestId} />
-						<label
-							>받는 사람 Discord ID<input
-								name="recipient"
-								inputmode="numeric"
-								pattern={'[0-9]{17,20}'}
-								required
-							/></label
+
+				{#if !data.personal.purchasePrice && data.personal.purchaseEnabled}
+					<p class="notice">현재 설정으로 구매가를 계산할 수 없습니다.</p>
+				{/if}
+
+				<div class="wallet-disclosures">
+					<details>
+						<summary>Fluer 송금</summary>
+						<form
+							method="POST"
+							action={actionUrl('transfer')}
+							use:enhance={submit}
+							class="form-inline"
 						>
-						<label
-							>보낼 Fluer<input
-								name="amount"
-								inputmode="numeric"
-								pattern={'[1-9][0-9]{0,19}'}
-								required
-							/></label
-						>
-						<button>송금</button>
-					</form>
-				</details>
+							{@render formKeys(true)}
+							<label
+								>받는 사람 Discord ID
+								<input name="recipient" inputmode="numeric" pattern={'[0-9]{17,20}'} required />
+							</label>
+							<label
+								>보낼 Fluer
+								<input name="amount" inputmode="numeric" pattern={'[1-9][0-9]{0,19}'} required />
+							</label>
+							<button disabled={pending}>송금</button>
+						</form>
+					</details>
+					<details>
+						<summary>Fluer 유통량</summary>
+						<dl class="compact-metrics">
+							<div>
+								<dt>총유통량</dt>
+								<dd><FluerAmount value={data.personal.totalSupply} /></dd>
+							</div>
+							<div>
+								<dt>누적 발행</dt>
+								<dd><FluerAmount value={data.personal.totalMinted} /></dd>
+							</div>
+							<div>
+								<dt>누적 소각</dt>
+								<dd><FluerAmount value={data.personal.totalBurned} /></dd>
+							</div>
+						</dl>
+					</details>
+				</div>
 			</section>
 		{/if}
 
-		<section class="stack-compact">
-			<h2>게임 목록</h2>
+		<section class="game-list" aria-labelledby="games-title">
+			<div class="section-heading">
+				<h2 id="games-title">게임 목록 <span class="game-count">{data.sessions.length}</span></h2>
+				{#if !data.maintenance}
+					<form
+						method="POST"
+						action={actionUrl('create')}
+						class="form-inline create-game"
+						use:enhance={submit}
+					>
+						{@render formKeys(true)}
+						<label class="sr-only" for="game-title">새 게임 이름</label>
+						<input
+							id="game-title"
+							name="title"
+							maxlength="80"
+							placeholder="새 게임 이름"
+							required
+						/>
+						<button class="button-primary" disabled={pending}>게임 개설</button>
+					</form>
+				{/if}
+			</div>
 			{#if data.maintenance}
-				<p class="notice">기존 TOKUN 판돈을 이전하는 중입니다.</p>
+				<p class="notice" role="status">기존 TOKUN 판돈을 이전하는 중입니다.</p>
 			{:else if !data.sessions.length}
-				<p class="muted">아직 개설된 게임이 없습니다.</p>
+				<div class="panel empty">
+					<p>아직 개설된 게임이 없습니다.</p>
+				</div>
 			{:else}
-				<div class="grid">
+				<div class="game-grid">
 					{#each data.sessions as session (session.id)}
-						<a
-							class="panel card-link stack-compact"
-							href={`/bets/${session.id}?guild=${data.guildId}`}
-						>
-							<div class="topline">
-								<h3>{session.title}</h3>
-								<small>{statusLabel(session.status)}</small>
-							</div>
-							<small>#{session.id} · {session.ownerName}</small>
-							<p>
-								{session.sequence}번째 판 · {session.participantCount}명 · 판돈 {displayFluer(
-									session.pot
-								)}
-							</p>
-							{#if session.condition}
-								<small
-									>기본금 {displayFluer(session.condition.baseAmount)} · Jump ×{session.condition
-										.multiplier} · 최대 {displayFluer(session.maximum!)}</small
+						<a class="panel game-card" href={`/bets/${session.id}?guild=${data.guildId}`}>
+							<div class="section-heading">
+								<span class="status-tag" data-status={session.status}
+									>{statusLabel(session.status)}</span
 								>
+								<span class="muted">{session.sequence}번째 판</span>
+							</div>
+							<div class="compact-flow">
+								<h3>{session.title}</h3>
+								<p class="muted">개설자 {session.ownerName}</p>
+							</div>
+							<dl class="compact-metrics card-pot">
+								<div>
+									<dt>전체 판돈</dt>
+									<dd><FluerAmount value={session.pot} /></dd>
+								</div>
+								<div>
+									<dt>참가자</dt>
+									<dd>{session.participantCount}명</dd>
+								</div>
+							</dl>
+							{#if session.condition}
+								<dl class="compact-metrics card-rules">
+									<div>
+										<dt>기본금</dt>
+										<dd><FluerAmount value={session.condition.baseAmount} /></dd>
+									</div>
+									<div>
+										<dt>Jump</dt>
+										<dd>×{session.condition.multiplier}</dd>
+									</div>
+									<div>
+										<dt>최대</dt>
+										<dd><FluerAmount value={session.maximum!} /></dd>
+									</div>
+								</dl>
 							{/if}
+							<footer class="card-meta">
+								<span class="game-id">#{session.id}</span>
+								<span aria-hidden="true" class="card-arrow">↗</span>
+							</footer>
 						</a>
 					{/each}
 				</div>

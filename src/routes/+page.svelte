@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FluerAmount from '$lib/components/FluerAmount.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import ExchangeRateChart from '$lib/components/ExchangeRateChart.svelte';
 	import { formatMoneyDisplay, formatSignificantDigits } from '$lib/economy/money-display';
@@ -468,7 +469,7 @@
 									<span>최장 연속 <b>{data.attendance.longestStreak}일</b></span>
 								</div>
 								<strong>{formatMoneyDisplay(data.attendance.reward)}</strong><span
-									>{selectedGuild.currencyUnit} + {BigInt(data.attendance.fluerReward).toLocaleString('ko-KR')} ƒ</span>
+									>{selectedGuild.currencyUnit} + <FluerAmount value={data.attendance.fluerReward} /></span>
 								<form method="POST" action={`?/attendance&guild=${selectedGuild.id}`}>
 									<input type="hidden" name="guildId" value={selectedGuild.id} />
 									<button disabled={data.attendance.claimed}

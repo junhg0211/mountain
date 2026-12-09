@@ -1,5 +1,5 @@
-export function displayFluer(value: string) {
-	return `${BigInt(value).toLocaleString('ko-KR')} ƒ`;
+export function formatFluerNumber(value: string) {
+	return BigInt(value).toLocaleString('ko-KR');
 }
 
 export function statusLabel(status: string) {

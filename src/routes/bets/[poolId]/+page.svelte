@@ -2,7 +2,8 @@
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import Live from '$lib/components/CbpLive.svelte';
-	import { displayFluer, statusLabel } from '$lib/economy/fluer-display';
+	import FluerAmount from '$lib/components/FluerAmount.svelte';
+	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
 
 	let { data, form } = $props();
@@ -11,9 +12,13 @@
 	let host = $derived(data.canManage || view.ownerId === view.userId);
 	let owner = $derived(view.ownerId === view.userId);
 	let pending = $state(false);
+	let moveUrl = $derived(`?/move&guild=${data.guildId}`);
 	let turnName = $derived(
 		view.participants.find((player) => player.userId === round?.turnUserId)?.name
 	);
+	let isMyTurn = $derived(Boolean(round?.turnUserId && round.turnUserId === view.userId));
+	let hasPayout = $derived(view.participants.some((player) => player.payout !== null));
+
 	const submit: SubmitFunction = ({ cancel }) => {
 		if (pending) return cancel();
 		pending = true;
@@ -36,97 +41,209 @@
 	{#if operation}<input type="hidden" name="operation" value={operation} />{/if}
 {/snippet}
 
+{#snippet conditionFields(entry?: (typeof view.queue)[number])}
+	<label
+		>기본금 (Fluer)
+		<input
+			name="base"
+			value={entry?.baseAmount ?? ''}
+			inputmode="numeric"
+			pattern={'[1-9][0-9]{0,19}'}
+			required
+		/>
+	</label>
+	<label
+		>Jump 배수
+		<input
+			name="multiplier"
+			value={entry?.multiplier ?? ''}
+			inputmode="decimal"
+			placeholder={view.personal?.defaultMultiplier ?? '2'}
+		/>
+	</label>
+	<label
+		>최대 카운터
+		<input name="maxCounter" type="number" min="0" max="64" value={entry?.maxCounter} required />
+	</label>
+{/snippet}
+
 <svelte:head><title>{view.title} · Fluer 베팅</title></svelte:head>
 
 <Live guildId={data.guildId} />
-<main class="cbp stack">
-	<header class="topline">
-		<div class="stack-compact">
-			<a href={`/bets?guild=${data.guildId}`}>← 게임 목록</a>
+<main class="cbp page-flow">
+	<header class="page-header">
+		<a class="back-link" href={`/bets?guild=${data.guildId}`}
+			><span aria-hidden="true">←</span> 베팅 대시보드</a
+		>
+		<div class="compact-flow">
 			<h1>{view.title}</h1>
-			<p class="muted">#{view.id} · 개설자 {view.ownerName}</p>
+			<div class="game-byline">
+				<span>개설자 {view.ownerName}</span><span class="game-id">#{view.id}</span>
+			</div>
 		</div>
 	</header>
 	{#if form?.message}<p class="notice" role="status">{form.message}</p>{/if}
 
-	<div class="details">
-		<div class="stack">
+	<div class="board-columns">
+		<div class="board-main">
+			{#if !view.active}
+				<section class="panel lobby-panel">
+					<header class="section-heading panel-heading">
+						<h2>{view.sequence + 1}번째 판</h2>
+						<span class="status-tag" data-status="WAITING">참가 대기</span>
+					</header>
+					<div class="body-flow">
+						<div class="section-heading">
+							<p class="muted">
+								{view.lobby.length
+									? view.lobby.map((member) => member.name).join(' · ')
+									: '아직 참가자가 없습니다.'}
+							</p>
+							<span class="subtle-count">{view.lobby.length}명</span>
+						</div>
+						{#if view.queue[0]}
+							<p class="muted">
+								판이 시작되면 참가자마다 기본금 <strong
+									><FluerAmount value={view.queue[0].baseAmount} /></strong
+								>이 차감됩니다.
+							</p>
+						{/if}
+						<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
+							{@render fields()}
+							{#if view.personal?.joined}
+								<button name="operation" value="leave" disabled={pending}>참가 취소</button>
+							{:else}
+								<button
+									class:button-primary={!host}
+									name="operation"
+									value="join"
+									disabled={pending}>다음 판 참가</button
+								>
+							{/if}
+							{#if host}
+								<button
+									class="button-primary"
+									name="operation"
+									value="start"
+									disabled={pending || view.lobby.length < 2 || !view.queue.length}>판 시작</button
+								>
+							{/if}
+						</form>
+					</div>
+				</section>
+			{/if}
+
 			{#if round}
-				<section class="panel stack">
-					<div class="topline">
-						<h2>{round.sequence}번째 판 · {statusLabel(round.status)}</h2>
-						{#if turnName}<span>현재 차례 <strong>{turnName}</strong></span>{/if}
+				<section class="panel round-panel" class:my-turn={isMyTurn}>
+					<header class="section-heading panel-heading">
+						<div class="round-title">
+							<h2>{round.sequence}번째 판</h2>
+							<span class="status-tag" data-status={round.status}>{statusLabel(round.status)}</span>
+						</div>
+						{#if isMyTurn}
+							<strong class="turn-note">내 차례</strong>
+						{:else if turnName}
+							<span class="turn-note">현재 차례 <strong>{turnName}</strong></span>
+						{/if}
+					</header>
+					<div class="round-score">
+						<div class="counter">
+							<span>현재 카운터</span>
+							<strong>{round.counter}</strong>
+						</div>
+						<dl class="round-metrics">
+							<div class="target-metric">
+								<dt>목표 베팅액</dt>
+								<dd><FluerAmount value={round.target} /></dd>
+							</div>
+							<div>
+								<dt>전체 판돈</dt>
+								<dd><FluerAmount value={round.grossPot} /></dd>
+							</div>
+							<div>
+								<dt>최대 베팅액</dt>
+								<dd><FluerAmount value={round.maximum} /></dd>
+							</div>
+						</dl>
 					</div>
-					<div class="stack-compact">
-						<span class="muted">현재 카운터</span><strong class="large-counter number"
-							>{round.counter}</strong
-						>
-					</div>
-					<dl class="metrics number">
+					<dl class="compact-metrics round-rules">
 						<div>
-							<dt>목표 베팅액</dt>
-							<dd>{displayFluer(round.target)}</dd>
+							<dt>기본금</dt>
+							<dd><FluerAmount value={round.condition.baseAmount} /></dd>
 						</div>
 						<div>
-							<dt>전체 판돈</dt>
-							<dd>{displayFluer(round.grossPot)}</dd>
+							<dt>Jump</dt>
+							<dd>×{round.condition.multiplier}</dd>
 						</div>
 						<div>
-							<dt>최대 베팅액</dt>
-							<dd>{displayFluer(round.maximum)}</dd>
+							<dt>Up</dt>
+							<dd>×{round.condition.upMultiplier}</dd>
+						</div>
+						<div>
+							<dt>최대 카운터</dt>
+							<dd>{round.condition.maxCounter}</dd>
 						</div>
 					</dl>
-					<p class="condition">
-						기본금 {displayFluer(round.condition.baseAmount)} · Jump ×{round.condition.multiplier} · Up
-						×{round.condition.upMultiplier} · 최대 카운터 {round.condition.maxCounter}
-					</p>
 					{#if round.status === 'BETTING'}
-						<form
-							method="POST"
-							action={`?/move&guild=${data.guildId}`}
-							use:enhance={submit}
-							class="action-grid"
-						>
-							{@render fields('act')}
-							{#each view.actions as action (action.action)}
-								<button
-									name="action"
-									value={action.action}
-									disabled={pending || !action.eligible}
-									class:danger={action.action === 'FOLD'}
-								>
-									{action.action === 'ALL_IN' ? 'ALL-IN' : action.action}
-									<span class="number"
-										>{action.additional === null
-											? '—'
-											: `+${displayFluer(action.additional)}`}</span
+						<div class="action-panel">
+							<form
+								method="POST"
+								action={moveUrl}
+								use:enhance={submit}
+								class="action-grid"
+								aria-label="베팅 행동"
+							>
+								{@render fields('act')}
+								{#each view.actions as action (action.action)}
+									<button
+										name="action"
+										value={action.action}
+										disabled={pending || !action.eligible}
+										class:button-primary={action.action === 'CALL'}
+										class:button-danger={action.action === 'FOLD'}
 									>
-								</button>
-							{/each}
-						</form>
-						<small
-							>올인은 Call에 필요한 금액 이하에서 가능한 전액을 내는 행동입니다. 올인 후 승자 후보로
-							남고 추가 베팅은 하지 않습니다.</small
-						>
+										<strong>{action.action === 'ALL_IN' ? 'ALL-IN' : action.action}</strong>
+										<span class="action-cost">
+											{#if action.additional === null}—{:else}<FluerAmount
+													value={action.additional}
+													prefix="+"
+												/>{/if}
+										</span>
+									</button>
+								{/each}
+							</form>
+							<details class="action-help">
+								<summary>올인 규칙</summary>
+								<p>
+									Call에 필요한 금액 이하에서 가능한 전액을 냅니다. 올인 후 승자 후보로 남고 추가
+									베팅은 하지 않습니다.
+								</p>
+							</details>
+						</div>
 					{/if}
 				</section>
 
-				<section class="panel stack-compact">
-					<h2>플레이어</h2>
-					<div class="table-scroll">
+				<section class="panel data-panel">
+					<header class="section-heading panel-heading">
+						<h2>플레이어</h2>
+						<span class="subtle-count">{view.participants.length}명</span>
+					</header>
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keep scrollable tables keyboard accessible.) -->
+					<div class="table-scroll" role="region" aria-label="플레이어 표" tabindex="0">
 						<table>
-							<thead
-								><tr
-									><th scope="col">이름</th><th scope="col">상태</th><th scope="col">수락 카운터</th
-									><th scope="col">지불액</th>
-									{#if view.participants.some((p) => p.payout !== null)}<th scope="col">배분액</th
-										>{/if}
-								</tr></thead
-							>
+							<thead>
+								<tr>
+									<th scope="col">이름</th>
+									<th scope="col">상태</th>
+									<th scope="col" class="align-end">수락 카운터</th>
+									<th scope="col" class="align-end">지불액</th>
+									{#if hasPayout}<th scope="col" class="align-end">배분액</th>{/if}
+								</tr>
+							</thead>
 							<tbody>
 								{#each view.participants as player (player.userId)}
-									<tr>
-										<td>{player.name}</td>
+									<tr class:current-player={player.userId === round.turnUserId}>
+										<th scope="row">{player.name}</th>
 										<td
 											>{player.folded
 												? '기권'
@@ -136,264 +253,210 @@
 														? '행동 차례'
 														: '참가'}</td
 										>
-										<td>{player.acceptedCounter}</td>
-										<td class="number">{displayFluer(player.committed)}</td>
-										{#if view.participants.some((p) => p.payout !== null)}<td class="number"
-												>{player.payout === null ? '—' : displayFluer(player.payout)}</td
-											>{/if}
+										<td class="align-end">{player.acceptedCounter}</td>
+										<td class="align-end"><FluerAmount value={player.committed} /></td>
+										{#if hasPayout}
+											<td class="align-end"
+												>{#if player.payout === null}—{:else}<FluerAmount
+														value={player.payout}
+													/>{/if}</td
+											>
+										{/if}
 									</tr>
 								{/each}
 							</tbody>
 						</table>
 					</div>
+
 					{#if round.status === 'SETTLEMENT_PENDING' || round.status === 'SETTLED'}
-						<p>
-							판돈의 5% 소각 {displayFluer(round.fee)} · 공동 승자에게 균등 배분하며, 나머지는 사용자
-							ID 오름차순으로 지급합니다.
+						<p class="table-note">
+							판돈의 5% 소각 <strong><FluerAmount value={round.fee} /></strong> · 공동 승자에게 균등 배분하며,
+							나머지는 사용자 ID 오름차순으로 지급합니다.
 						</p>
 					{/if}
-					{#if host && (round.status === 'BETTING_CLOSED' || round.status === 'SETTLEMENT_PENDING')}
-						<form
-							method="POST"
-							action={`?/move&guild=${data.guildId}`}
-							use:enhance={submit}
-							class="stack-compact"
-						>
-							{@render fields('result')}
-							<p>승자 선택</p>
-							<div class="controls">
-								{#each view.participants.filter((p) => !p.folded) as player (player.userId)}
-									<label class="check"
-										><input
-											type="checkbox"
-											name="winner"
-											value={player.userId}
-											checked={player.payout !== null}
-										/>{player.name}</label
-									>
-								{/each}
-							</div>
-							<div><button disabled={pending}>정산 예정액 공개</button></div>
-						</form>
-					{/if}
 					{#if host && view.active}
-						<form
-							method="POST"
-							action={`?/move&guild=${data.guildId}`}
-							use:enhance={submit}
-							class="controls"
-						>
-							{@render fields()}
-							{#if round.status === 'SETTLEMENT_PENDING'}
-								<button name="operation" value="settle" disabled={pending}>정산 확정</button>
+						<div class="host-actions">
+							{#if round.status === 'BETTING_CLOSED' || round.status === 'SETTLEMENT_PENDING'}
+								<form method="POST" action={moveUrl} use:enhance={submit} class="body-flow">
+									{@render fields('result')}
+									<fieldset class="winner-picker">
+										<legend>승자 선택</legend>
+										<div class="form-inline">
+											{#each view.participants.filter((p) => !p.folded) as player (player.userId)}
+												<label class="check"
+													><input
+														type="checkbox"
+														name="winner"
+														value={player.userId}
+														checked={player.payout !== null}
+													/>{player.name}</label
+												>
+											{/each}
+										</div>
+									</fieldset>
+									<div><button disabled={pending}>정산 예정액 공개</button></div>
+								</form>
 							{/if}
-							<button name="operation" value="cancel" class="danger" disabled={pending}
-								>판 무효화 및 환불</button
-							>
-						</form>
+							<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
+								{@render fields()}
+								{#if round.status === 'SETTLEMENT_PENDING'}
+									<button class="button-primary" name="operation" value="settle" disabled={pending}
+										>정산 확정</button
+									>
+								{/if}
+								<button name="operation" value="cancel" class="button-danger" disabled={pending}
+									>판 무효화 및 환불</button
+								>
+							</form>
+						</div>
 					{/if}
-				</section>
-			{/if}
-
-			{#if !view.active}
-				<section class="panel stack-compact">
-					<h2>{view.sequence + 1}번째 판 참가 대기</h2>
-					<p>
-						{view.lobby.length
-							? view.lobby.map((member) => member.name).join(' · ')
-							: '아직 참가자가 없습니다.'}
-					</p>
-					{#if view.queue[0]}<p class="muted">
-							판이 시작되면 참가자마다 기본금 {displayFluer(view.queue[0].baseAmount)}이 차감됩니다.
-						</p>{/if}
-					<form
-						method="POST"
-						action={`?/move&guild=${data.guildId}`}
-						use:enhance={submit}
-						class="controls"
-					>
-						{@render fields()}
-						{#if view.personal?.joined}<button name="operation" value="leave" disabled={pending}
-								>참가 취소</button
-							>
-						{:else}<button name="operation" value="join" disabled={pending}>다음 판 참가</button
-							>{/if}
-						{#if host}<button
-								name="operation"
-								value="start"
-								disabled={pending || view.lobby.length < 2 || !view.queue.length}>판 시작</button
-							>{/if}
-					</form>
 				</section>
 			{/if}
 
 			{#if view.events.length}
-				<section class="panel stack-compact">
-					<h2>최근 행동</h2>
-					<div class="table-scroll">
+				<section class="panel data-panel">
+					<header class="section-heading panel-heading"><h2>최근 행동</h2></header>
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keep scrollable tables keyboard accessible.) -->
+					<div class="table-scroll" role="region" aria-label="최근 행동 표" tabindex="0">
 						<table>
 							<thead
 								><tr
-									><th scope="col">플레이어</th><th scope="col">행동</th><th scope="col">카운터</th
-									><th scope="col">금액</th></tr
+									><th scope="col">플레이어</th><th scope="col">행동</th><th
+										scope="col"
+										class="align-end">카운터</th
+									><th scope="col" class="align-end">금액</th></tr
 								></thead
 							>
-							<tbody
-								>{#each view.events as event}
-									<tr
-										><td>{event.name}</td><td>{event.action}</td><td
-											>{event.before} → {event.after}</td
-										><td>{displayFluer(event.amount)}</td></tr
-									>
-								{/each}</tbody
-							>
+							<tbody>
+								{#each view.events as event}
+									<tr>
+										<th scope="row">{event.name}</th>
+										<td>{event.action}</td>
+										<td class="align-end">{event.before} → {event.after}</td>
+										<td class="align-end"><FluerAmount value={event.amount} /></td>
+									</tr>
+								{/each}
+							</tbody>
 						</table>
 					</div>
 				</section>
 			{/if}
 		</div>
 
-		<aside class="stack">
+		<aside class="board-aside">
 			{#if view.personal}
-				<section class="panel stack-compact">
-					<h2>내 Fluer</h2>
-					<dl class="metrics number">
-						<div>
+				<section class="panel wallet-panel side-wallet">
+					<header class="section-heading panel-heading"><h2>내 Fluer 지갑</h2></header>
+					<dl class="metric-grid side-metrics">
+						<div class="metric metric-featured">
 							<dt>잔액</dt>
-							<dd>{displayFluer(view.personal.balance)}</dd>
+							<dd><FluerAmount value={view.personal.balance} /></dd>
 						</div>
-						<div>
+						<div class="metric">
 							<dt>오늘 베팅액</dt>
-							<dd>{displayFluer(view.personal.wagered)}</dd>
+							<dd><FluerAmount value={view.personal.wagered} /></dd>
 						</div>
-						<div>
+						<div class="metric">
 							<dt>남은 일일 한도</dt>
-							<dd>{displayFluer(view.personal.allowance)}</dd>
+							<dd><FluerAmount value={view.personal.allowance} /></dd>
 						</div>
-						<div>
+						<div class="metric">
 							<dt>현재 판 지불액</dt>
-							<dd>{displayFluer(view.personal.committed)}</dd>
+							<dd><FluerAmount value={view.personal.committed} /></dd>
 						</div>
-						<div>
+						<div class="metric">
 							<dt>최대 추가 부담액</dt>
-							<dd>{displayFluer(view.personal.maximumAdditional)}</dd>
+							<dd><FluerAmount value={view.personal.maximumAdditional} /></dd>
 						</div>
+					</dl>
+					<dl class="side-rate">
 						<div>
 							<dt>구매율</dt>
-							<dd>{displayFluer(view.personal.purchaseRate)}/TOKUN</dd>
+							<dd><FluerAmount value={view.personal.purchaseRate} perTokun /></dd>
 						</div>
 					</dl>
 				</section>
 			{/if}
-			<section class="panel stack-compact">
-				<h2>조건 대기열</h2>
-				{#if !view.queue.length}<p class="muted">대기 중인 판이 없습니다.</p>{/if}
-				{#each view.queue as entry, index (entry.id)}
-					<div class="queue-item stack-compact">
-						<strong>{index + 1}번째 대기 조건</strong>
-						<p class="condition">
-							{displayFluer(entry.baseAmount)} · Jump ×{entry.multiplier} · Up ×{entry.upMultiplier} ·
-							카운터 {entry.maxCounter} · 최대 {displayFluer(entry.maximum)}
-						</p>
-						{#if owner}
-							<details>
-								<summary>조건 편집</summary>
-								<form
-									method="POST"
-									action={`?/move&guild=${data.guildId}`}
-									use:enhance={submit}
-									class="controls"
-								>
-									{@render fields('queue-edit')}
-									<input type="hidden" name="entryId" value={entry.id} />
-									<label
-										>기본금<input
-											name="base"
-											value={entry.baseAmount}
-											inputmode="numeric"
-											required
-										/></label
-									>
-									<label
-										>Jump 배수<input
-											name="multiplier"
-											value={entry.multiplier}
-											inputmode="decimal"
-										/></label
-									>
-									<label
-										>최대 카운터<input
-											name="maxCounter"
-											type="number"
-											min="0"
-											max="64"
-											value={entry.maxCounter}
-											required
-										/></label
-									>
-									<button disabled={pending}>저장</button>
-								</form>
-								<form
-									method="POST"
-									action={`?/move&guild=${data.guildId}`}
-									use:enhance={submit}
-									class="controls"
-								>
-									{@render fields()}
-									<input type="hidden" name="entryId" value={entry.id} />
-									<label
-										>대기 순번<input
-											name="position"
-											type="number"
-											min="1"
-											max={view.queue.length}
-											value={index + 1}
-										/></label
-									>
-									<button name="operation" value="queue-move" disabled={pending}>이동</button>
-									<button name="operation" value="queue-delete" class="danger" disabled={pending}
-										>삭제</button
-									>
-								</form>
-							</details>
-						{/if}
-					</div>
-				{/each}
+
+			<section class="panel queue-panel">
+				<header class="section-heading panel-heading">
+					<h2>조건 대기열</h2>
+					<span class="subtle-count">{view.queue.length}개</span>
+				</header>
+				{#if !view.queue.length}<p class="queue-empty muted">대기 중인 판이 없습니다.</p>{/if}
+				{#if view.queue.length}
+					<ol class="queue-list">
+						{#each view.queue as entry, index (entry.id)}
+							<li class="queue-item">
+								<div class="section-heading">
+									<h3>{index + 1}번째 대기 조건</h3>
+									<strong class="queue-base"><FluerAmount value={entry.baseAmount} /></strong>
+								</div>
+								<dl class="compact-metrics queue-rules">
+									<div>
+										<dt>Jump / Up</dt>
+										<dd>×{entry.multiplier} / ×{entry.upMultiplier}</dd>
+									</div>
+									<div>
+										<dt>최대 카운터</dt>
+										<dd>{entry.maxCounter}</dd>
+									</div>
+									<div>
+										<dt>최대 금액</dt>
+										<dd><FluerAmount value={entry.maximum} /></dd>
+									</div>
+								</dl>
+								{#if owner}
+									<details class="queue-editor">
+										<summary>조건 편집</summary>
+										<form method="POST" action={moveUrl} use:enhance={submit} class="queue-form">
+											{@render fields('queue-edit')}
+											<input type="hidden" name="entryId" value={entry.id} />
+											{@render conditionFields(entry)}
+											<div class="form-inline form-span">
+												<button disabled={pending}>변경 저장</button>
+											</div>
+										</form>
+										<form
+											method="POST"
+											action={moveUrl}
+											use:enhance={submit}
+											class="form-inline queue-reorder"
+										>
+											{@render fields()}
+											<input type="hidden" name="entryId" value={entry.id} />
+											<label
+												>대기 순번<input
+													name="position"
+													type="number"
+													min="1"
+													max={view.queue.length}
+													value={index + 1}
+												/></label
+											>
+											<button name="operation" value="queue-move" disabled={pending}>이동</button>
+											<button
+												name="operation"
+												value="queue-delete"
+												class="button-danger"
+												disabled={pending}>삭제</button
+											>
+										</form>
+									</details>
+								{/if}
+							</li>
+						{/each}
+					</ol>
+				{/if}
 				{#if owner}
-					<details>
+					<details class="queue-add">
 						<summary>조건 추가</summary>
-						<form
-							method="POST"
-							action={`?/move&guild=${data.guildId}`}
-							use:enhance={submit}
-							class="controls"
-						>
+						<form method="POST" action={moveUrl} use:enhance={submit} class="queue-form">
 							{@render fields('queue-add')}
-							<label
-								>기본금<input
-									name="base"
-									inputmode="numeric"
-									pattern={'[1-9][0-9]{0,19}'}
-									required
-								/></label
-							>
-							<label
-								>Jump 배수<input
-									name="multiplier"
-									inputmode="decimal"
-									placeholder={view.personal?.defaultMultiplier ?? '2'}
-								/></label
-							>
-							<label
-								>최대 카운터<input
-									name="maxCounter"
-									type="number"
-									min="0"
-									max="64"
-									required
-								/></label
-							>
-							<button disabled={pending}>추가</button>
+							{@render conditionFields()}
+							<div class="form-inline form-span">
+								<button class="button-primary" disabled={pending}>추가</button>
+							</div>
 						</form>
 					</details>
 				{/if}
