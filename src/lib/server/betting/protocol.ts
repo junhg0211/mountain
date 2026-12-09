@@ -21,6 +21,10 @@ export function actionCost(
 	};
 }
 
+export function canAdvanceBettingStage(status: unknown, availablePlayers: number) {
+	return status === 'BETTING_CLOSED' && availablePlayers >= 2;
+}
+
 export function bettingFee(pot: bigint) {
 	return (pot * 5n) / 100n;
 }

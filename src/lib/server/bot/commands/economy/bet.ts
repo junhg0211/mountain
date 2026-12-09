@@ -302,7 +302,7 @@ function renderQueue(view: SessionView, language: Language) {
 	};
 }
 
-function personalPanel(view: SessionView, language: Language) {
+function personalPanel(view: SessionView, language: Language, canManage: boolean) {
 	const p = view.personal!;
 	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
 	const lines = [
@@ -310,7 +310,9 @@ function personalPanel(view: SessionView, language: Language) {
 		`${t('Wagered today / remaining', '오늘 베팅액 / 남은 한도', '今日のベット額 / 残り上限')} ${p.wagered} / ${p.allowance} ƒ`,
 		`${t('Committed / maximum additional', '현재 지불액 / 최대 추가 부담액', '支払済み / 最大追加負担')} ${p.committed} / ${p.maximumAdditional} ƒ`,
 		`${t('Purchase rate', '구매율', '購入率')} ${p.purchaseRate} ƒ/TOKUN`,
-		view.round ? `N = ${view.round.counter} · ${view.round.target} ƒ · \`${view.round.token}\`` : ''
+		view.round
+			? `${t('Stage', '베팅 단계', 'ベット段階')} ${view.round.stage} · N = ${view.round.counter} · ${view.round.target} ƒ · \`${view.round.token}\``
+			: ''
 	];
 	if (view.actions.some((action) => action.action === 'ALL_IN' && action.eligible))
 		lines.push(
@@ -322,7 +324,7 @@ function personalPanel(view: SessionView, language: Language) {
 		);
 	return {
 		content: lines.filter(Boolean).join('\n'),
-		components: personalButtons(view),
+		components: personalButtons(view, language, canManage || view.ownerId === view.userId),
 		allowedMentions: { parse: [] as [] }
 	};
 }
@@ -380,7 +382,9 @@ async function execute(interaction: ChatInputCommandInteraction) {
 				turn: interaction.options.getString('turn', true),
 				action
 			});
-			await interaction.editReply(personalPanel(await sessionView(key, userId), language));
+			await interaction.editReply(
+				personalPanel(await sessionView(key, userId), language, actor.canManage)
+			);
 			return;
 		}
 		const view = await sessionView(key, userId);
@@ -492,16 +496,16 @@ async function readMutation(
 export async function handleCbpButton(interaction: ButtonInteraction) {
 	const [prefix, operation, sessionId, sequence, revision, rawAction] =
 		interaction.customId.split(':');
-	if (prefix !== 'cbp' || !['panel', 'queue', 'act'].includes(operation)) return false;
+	if (prefix !== 'cbp' || !['panel', 'queue', 'act', 'advance'].includes(operation)) return false;
 	const language = getLanguage(interaction.locale);
-	const editPanel = operation === 'act';
+	const editPanel = operation === 'act' || operation === 'advance';
 	if (editPanel) await interaction.deferUpdate();
 	else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 	try {
 		if (!interaction.guildId) throw new CbpError('membership');
 		const actor = await verifiedActor(interaction.guildId, interaction.user.id);
 		const key = { guildId: actor.guildId, sessionId };
-		if (editPanel) {
+		if (operation === 'act') {
 			const action = rawAction as BettingAction;
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
 			await applyMutation(actor, sessionId, interaction.id, {
@@ -509,10 +513,17 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 				action,
 				turn: `${sequence}:${revision}`
 			});
+		} else if (operation === 'advance') {
+			await applyMutation(actor, sessionId, interaction.id, {
+				operation,
+				turn: `${sequence}:${revision}`
+			});
 		}
 		const view = await sessionView(key, actor.userId);
 		await interaction.editReply(
-			operation === 'queue' ? renderQueue(view, language) : personalPanel(view, language)
+			operation === 'queue'
+				? renderQueue(view, language)
+				: personalPanel(view, language, actor.canManage)
 		);
 	} catch (error) {
 		const message = errorMessage(error, language);

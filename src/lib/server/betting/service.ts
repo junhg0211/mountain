@@ -11,9 +11,17 @@ import {
 } from '../economy/fluer/wallet';
 import { MAX_FLUER } from '../economy/fluer/units';
 import { targetAmount, validateCondition, type BettingCondition } from './calculator';
-import { ACTIONS, actionCost, bettingFee, splitPot, type BettingAction } from './protocol';
+import {
+	ACTIONS,
+	actionCost,
+	bettingFee,
+	canAdvanceBettingStage,
+	splitPot,
+	type BettingAction
+} from './protocol';
 import {
 	assertCbpAvailable,
+	BETTING_STAGE_START,
 	CbpError,
 	isOpenRound,
 	MAX_PLAYERS,
@@ -44,6 +52,7 @@ export type Mutation =
 	| { operation: 'start'; version: number; eligibleUserIds: readonly string[] }
 	| { operation: 'act'; turn: string; action: BettingAction }
 	| { operation: 'result'; turn: string; winners: string[] }
+	| { operation: 'advance'; turn: string }
 	| { operation: 'settle' | 'cancel'; turn: string }
 	| {
 			operation: 'queue-add' | 'queue-edit';
@@ -196,12 +205,15 @@ export async function mutateSession(
 				assertRoundToken(roundKey, round, input.turn);
 				await playTurn(tx, roundKey, round, userId, requestId, policy, input.action, date);
 				break;
+			case 'advance':
 			case 'result':
 			case 'settle':
 			case 'cancel':
 				if (!owner && !actor.canManage) throw new CbpError('permission');
 				assertRoundToken(roundKey, round, input.turn);
-				await processResult(tx, roundKey, round, userId, requestId, input, policy);
+				if (input.operation === 'advance')
+					await advanceBettingStage(tx, roundKey, round, userId, requestId);
+				else await processResult(tx, roundKey, round, userId, requestId, input, policy);
 				break;
 			case 'dashboard':
 				if (!owner && !actor.canManage) throw new CbpError('permission');
@@ -420,6 +432,32 @@ async function playTurn(
 		additional ? date : null,
 		requestId
 	);
+}
+
+async function advanceBettingStage(
+	tx: TransactionSQL,
+	key: RoundKey,
+	round: Row,
+	userId: string,
+	requestId: string
+) {
+	const { guildId, sessionId, sequence } = key;
+	const players = ((await readParticipants(tx, key)) as Row[]).filter(
+		(player) => !Number(player.folded) && !Number(player.all_in)
+	);
+	if (!canAdvanceBettingStage(round.status, players.length)) throw new CbpError('state');
+
+	await tx`
+		UPDATE cbp_participants SET pending_action=TRUE, last_action=NULL, last_acted_revision=NULL
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+			AND folded=FALSE AND all_in=FALSE
+	`;
+	await tx`
+		UPDATE cbp_rounds SET status='BETTING', revision=revision+1, turn_user_id=${String(players[0].user_id)}
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+	`;
+	const counter = Number(round.counter);
+	await recordAction(tx, key, userId, BETTING_STAGE_START, counter, counter, 0n, null, requestId);
 }
 
 type ResultMutation = Extract<Mutation, { operation: 'result' | 'settle' | 'cancel' }>;

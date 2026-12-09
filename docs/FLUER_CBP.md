@@ -40,6 +40,12 @@ current server member in one transaction. Play proceeds in ascending Discord use
 exits the round and forfeits any stake if the round settles. Call pays the current difference.
 Up and Jump raise by one and two counters and reopen action for the other players who can still act.
 
+When everyone who can still act has matched the current bet, the stage closes. The host or a
+server manager can choose **다음 베팅 단계 시작** on the web dashboard or in the Discord personal
+panel. The next stage keeps the counter, paid amounts and shared pot, and gives the remaining
+players a fresh turn. Folded and all-in players retain their status. A new stage requires at
+least two players who can still act. The host enters the final winners once the last stage closes.
+
 All-in is a short or exact Call. It commits the available wallet balance or remaining daily
 allowance, whichever is lower, when that amount is positive and no greater than the call due.
 The player remains eligible for the shared pot and has no further betting turns. Only Up and Jump raise the counter. The same shared pot serves all winners, including players who went all-in.

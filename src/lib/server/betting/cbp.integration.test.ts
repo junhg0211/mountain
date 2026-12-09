@@ -7,6 +7,8 @@ import { confirmFluerPurchase, createFluerQuote } from '../economy/fluer/purchas
 import { MAX_FLUER } from '../economy/fluer/units';
 import { transferFluer } from '../economy/fluer/transfer';
 import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
+import { personalButtons } from './discord-dashboard';
+import type { BettingAction } from './protocol';
 import { migrateLegacyBetting } from './legacy-migration';
 import { createSession, mutateSession, type Actor, type Mutation } from './service';
 import { listSessions, sessionView } from './view';
@@ -345,6 +347,132 @@ integration(
 			}
 		);
 	}
+);
+
+integration(
+	'opens multiple betting stages in one hand and carries the pot, counter and player state',
+	async () => {
+		const {
+			db,
+			guildId,
+			actors: [a, b, c]
+		} = await fixture();
+		const fourthId = `d-${guildId}`;
+		await db`INSERT INTO users (id, username) VALUES (${fourthId}, ${fourthId})`;
+		const d: Actor = { guildId, userId: fourthId, canManage: false };
+		for (const player of [a, c, d]) await adjustFluer(guildId, player.userId, a.userId, 10_000n);
+		await adjustFluer(guildId, b.userId, a.userId, 119n);
+
+		const { sessionId, start } = await setupGame(a, [a, b, c, d]);
+		const view = () => sessionView({ guildId, sessionId }, a.userId);
+		const turn = async () => (await view()).round!.token;
+		const act = async (actor: Actor, action: BettingAction) =>
+			run(actor, sessionId, { operation: 'act', action, turn: await turn() });
+
+		await start();
+		await expect(run(a, sessionId, { operation: 'advance', turn: await turn() })).rejects.toThrow(
+			'state'
+		);
+		for (const player of [a, b, c, d]) await act(player, 'CALL');
+		const first = (await view()).round!;
+		expect(first).toMatchObject({
+			sequence: 1,
+			stage: 1,
+			canAdvance: true,
+			counter: 0,
+			pot: '400'
+		});
+		expect(personalButtons(await view(), 'ko', false)).toHaveLength(0);
+		expect(personalButtons(await view(), 'ko', true)[0]?.toJSON().components[0]).toMatchObject({
+			custom_id: `cbp:advance:${sessionId}:${first.token}`,
+			label: '다음 베팅 단계 시작'
+		});
+		await expect(run(c, sessionId, { operation: 'advance', turn: first.token })).rejects.toThrow(
+			'permission'
+		);
+
+		const advance = { operation: 'advance', turn: first.token } as const;
+		const requestId = crypto.randomUUID();
+		const attempts = await Promise.all([
+			run(a, sessionId, advance, requestId),
+			run(a, sessionId, advance, requestId)
+		]);
+		expect(attempts.sort()).toEqual([false, true]);
+		expect((await view()).round).toMatchObject({
+			sequence: 1,
+			stage: 2,
+			counter: 0,
+			pot: '400',
+			canAdvance: false
+		});
+		await expect(
+			run(a, sessionId, { operation: 'act', action: 'CALL', turn: first.token })
+		).rejects.toThrow('stale');
+
+		await act(a, 'JUMP');
+		await act(b, 'ALL_IN');
+		await act(c, 'FOLD');
+		await act(d, 'CALL');
+		const second = (await view()).round!;
+		expect(second).toMatchObject({ stage: 2, counter: 2, pot: '619', canAdvance: true });
+		await run(a, sessionId, { operation: 'advance', turn: second.token });
+		const third = await view();
+		expect(third.round).toMatchObject({
+			sequence: 1,
+			stage: 3,
+			counter: 2,
+			pot: '619',
+			turnUserId: a.userId
+		});
+		expect(
+			third.participants.map((player) => [
+				player.committed,
+				player.folded,
+				player.allIn,
+				player.pending
+			])
+		).toEqual([
+			['200', false, false, true],
+			['119', false, true, false],
+			['100', true, false, false],
+			['200', false, false, true]
+		]);
+		await expect(act(c, 'CALL')).rejects.toThrow('turn');
+		await act(a, 'UP');
+		await act(d, 'CALL');
+		expect((await view()).round).toMatchObject({
+			stage: 3,
+			counter: 3,
+			pot: '779',
+			canAdvance: true
+		});
+
+		await run(a, sessionId, { operation: 'advance', turn: await turn() });
+		await act(a, 'CALL');
+		await act(d, 'FOLD');
+		expect((await view()).round).toMatchObject({
+			stage: 4,
+			counter: 3,
+			pot: '779',
+			canAdvance: false
+		});
+		await expect(run(a, sessionId, { operation: 'advance', turn: await turn() })).rejects.toThrow(
+			'state'
+		);
+		await run(a, sessionId, { operation: 'result', turn: await turn(), winners: [b.userId] });
+		await run(a, sessionId, { operation: 'settle', turn: await turn() });
+		expect((await view()).round).toMatchObject({
+			sequence: 1,
+			stage: 4,
+			status: 'SETTLED',
+			fee: '38'
+		});
+		expect(await readWallet(db, guildId, b.userId)).toBe(741n);
+		expect(
+			await Promise.all([a, b, c, d].map((player) => readDailyWager(db, guildId, player.userId)))
+		).toEqual([280n, 119n, 100n, 280n]);
+	},
+	20_000
 );
 
 integration(

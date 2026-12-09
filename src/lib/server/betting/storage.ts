@@ -65,6 +65,16 @@ export async function readRound(db: SQL, { guildId, sessionId, sequence }: Round
 	return round as Row | undefined;
 }
 
+export const BETTING_STAGE_START = 'STAGE_START';
+
+export async function readBettingStage(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
+	const [row] = await db`
+		SELECT COUNT(*) AS advances FROM cbp_actions
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND action=${BETTING_STAGE_START}
+	`;
+	return Number(row.advances) + 1;
+}
+
 export function readPastRounds(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
 	return db`
 		SELECT r.sequence, r.status, CAST(r.base_amount AS CHAR) AS base_amount, r.multiplier,

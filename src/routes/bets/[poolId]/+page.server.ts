@@ -39,7 +39,7 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			const operation = formText(form, 'operation');
-			const management = ['start', 'result', 'settle', 'cancel'].includes(operation);
+			const management = ['start', 'advance', 'result', 'settle', 'cancel'].includes(operation);
 			const actor = await webActor(cookies, formText(form, 'guildId'), { management });
 			const mutation = await readMutation(form, actor, params.poolId);
 			await applyMutation(actor, params.poolId, formText(form, 'requestId'), mutation);
@@ -76,6 +76,7 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 				turn,
 				winners: form.getAll('winner').filter((id): id is string => typeof id === 'string')
 			};
+		case 'advance':
 		case 'settle':
 		case 'cancel':
 			return { operation, turn };

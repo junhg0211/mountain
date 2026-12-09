@@ -117,7 +117,7 @@ export function statusLabel(status: string, language: Language) {
 		{
 			WAITING: t('Waiting', '참가 대기', '参加待ち'),
 			BETTING: t('Betting', '베팅 중', 'ベット中'),
-			BETTING_CLOSED: t('Betting closed', '베팅 마감', 'ベット終了'),
+			BETTING_CLOSED: t('Betting stage complete', '베팅 단계 마감', 'ベット段階終了'),
 			SETTLEMENT_PENDING: t('Settlement pending', '정산 대기', '精算待ち'),
 			SETTLED: t('Settled', '정산 완료', '精算完了'),
 			CANCELLED: t('Cancelled', '무효 · 환불 완료', '無効・返金完了')

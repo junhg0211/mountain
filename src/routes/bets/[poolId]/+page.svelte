@@ -141,7 +141,7 @@
 				<section class="panel round-panel" class:my-turn={isMyTurn}>
 					<header class="section-heading panel-heading">
 						<div class="round-title">
-							<h2>{round.sequence}번째 판</h2>
+							<h2>{round.sequence}번째 판 · 베팅 {round.stage}단계</h2>
 							<span class="status-tag" data-status={round.status}>{statusLabel(round.status)}</span>
 						</div>
 						{#if isMyTurn}
@@ -224,6 +224,18 @@
 								</p>
 							</details>
 						</div>
+					{:else if round.canAdvance}
+						<div class="action-panel">
+							<p class="muted">
+								현재 단계가 마감됐습니다. 진행자는 같은 판돈으로 다음 베팅 단계를 열 수 있습니다.
+							</p>
+							{#if host}
+								<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
+									{@render fields('advance')}
+									<button class="button-primary" disabled={pending}>다음 베팅 단계 시작</button>
+								</form>
+							{/if}
+						</div>
 					{/if}
 				</section>
 
@@ -284,7 +296,7 @@
 								<form method="POST" action={moveUrl} use:enhance={submit} class="body-flow">
 									{@render fields('result')}
 									<fieldset class="winner-picker">
-										<legend>승자 선택</legend>
+										<legend>최종 승자 선택</legend>
 										<div class="form-inline">
 											{#each view.participants.filter((p) => !p.folded) as player (player.userId)}
 												<label class="check"
@@ -335,7 +347,7 @@
 								{#each view.events as event}
 									<tr>
 										<th scope="row">{event.name}</th>
-										<td>{event.action}</td>
+										<td>{event.action === 'STAGE_START' ? '다음 단계 시작' : event.action}</td>
 										<td class="align-end">{event.before} → {event.after}</td>
 										<td class="align-end"><FluerAmount value={event.amount} /></td>
 									</tr>
