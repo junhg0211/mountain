@@ -362,16 +362,27 @@ integration(
 		await expect(
 			run(a, sessionId, { operation: 'end', version: (await view()).version })
 		).rejects.toThrow('state');
-		for (let stage = 1; stage <= 6; stage++) {
-			expect((await view()).round).toMatchObject({ stage, status: 'BETTING', pot: '200' });
-			for (const player of [a, b])
-				await run(player, sessionId, {
-					operation: 'act',
-					action: 'CALL',
-					turn: (await view()).round!.token
-				});
+		const act = async (player: Actor, action: 'CALL' | 'UP') =>
+			run(player, sessionId, { operation: 'act', action, turn: (await view()).round!.token });
+		await act(a, 'CALL');
+		await act(b, 'UP');
+		await act(a, 'CALL');
+		for (let stage = 2; stage <= 6; stage++) {
+			expect((await view()).round).toMatchObject({
+				stage,
+				status: 'BETTING',
+				pot: '280',
+				turnUserId: b.userId
+			});
+			await act(b, 'CALL');
+			await act(a, 'CALL');
 		}
-		expect((await view()).round).toMatchObject({ stage: 7, status: 'BETTING', pot: '200' });
+		expect((await view()).round).toMatchObject({
+			stage: 7,
+			status: 'BETTING',
+			pot: '280',
+			turnUserId: b.userId
+		});
 		await run(a, sessionId, { operation: 'finish', turn: (await view()).round!.token });
 		await run(a, sessionId, {
 			operation: 'result',
@@ -389,7 +400,7 @@ integration(
 		});
 		expect(await listSessions(guildId)).toHaveLength(0);
 		await expect(run(a, sessionId, { operation: 'join', sequence: 1 })).rejects.toThrow('state');
-		expect(await readDailyWager(db, guildId, b.userId)).toBe(100n);
+		expect(await readDailyWager(db, guildId, b.userId)).toBe(140n);
 	},
 	20_000
 );
