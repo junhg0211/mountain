@@ -34,8 +34,8 @@ import {
 	readParticipants,
 	readQueue,
 	readRound,
+	readRoundOpener,
 	readSession,
-	readStageOpener,
 	recordAction,
 	recordWager,
 	type RoundKey,
@@ -366,6 +366,11 @@ async function startRound(
 		.map((row: Row) => String(row.user_id))
 		.filter((id: string) => eligibleIds.includes(id));
 	if (!next || players.length < 2) throw new CbpError('lobby');
+	const previousOpener =
+		lastRound && (await readRoundOpener(tx, { ...key, sequence: sequence - 1 }));
+	const openingIndex = previousOpener ? players.findIndex((id) => id > previousOpener) : 0;
+	const first = Math.max(openingIndex, 0);
+	const turnOrder = [...players.slice(first), ...players.slice(0, first)];
 	const { baseAmount, multiplier, maxCounter } = next.condition;
 	const stake = BigInt(baseAmount);
 	const pot = stake * BigInt(players.length);
@@ -375,9 +380,10 @@ async function startRound(
 		INSERT INTO cbp_rounds (guild_id, session_id, sequence, queue_id, base_amount, multiplier,
 			max_counter, pot, turn_user_id, status)
 		VALUES (${guildId}, ${sessionId}, ${sequence}, ${queueId}, ${baseAmount}, ${multiplier},
-			${maxCounter}, ${String(pot)}, ${players[0]}, 'BETTING')
+			${maxCounter}, ${String(pot)}, ${turnOrder[0]}, 'BETTING')
 	`;
-	for (const userId of players) {
+	// The first BASE action preserves the opener even if the round ends before anyone acts.
+	for (const userId of turnOrder) {
 		await recordWager(tx, key, policy, userId, stake, date, requestId);
 		await tx`
 			INSERT INTO cbp_participants (guild_id, session_id, sequence, user_id, committed_amount)
@@ -476,7 +482,8 @@ async function playTurn(
 			key,
 			{ status: 'BETTING_CLOSED', counter: nextCounter },
 			userId,
-			requestId
+			requestId,
+			userId
 		);
 	}
 }
@@ -486,16 +493,16 @@ async function advanceBettingStage(
 	key: RoundKey,
 	round: Row,
 	userId: string,
-	requestId: string
+	requestId: string,
+	afterUserId?: string
 ) {
 	const { guildId, sessionId, sequence } = key;
 	const players = ((await readParticipants(tx, key)) as Row[]).filter(
 		(player) => !Number(player.folded) && !Number(player.all_in)
 	);
 	if (!canAdvanceBettingStage(round.status, players.length)) throw new CbpError('state');
-	const opener = await readStageOpener(tx, key);
 	const firstPlayer =
-		(opener && players.find((player) => String(player.user_id) > opener)) || players[0];
+		(afterUserId && players.find((player) => String(player.user_id) > afterUserId)) || players[0];
 
 	await tx`
 		UPDATE cbp_participants SET pending_action=TRUE, last_action=NULL, last_acted_revision=NULL

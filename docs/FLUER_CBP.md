@@ -38,13 +38,15 @@ has the same target whichever sequence of raises reached it.
 
 Players opt in to the first round. Settlement or cancellation enrolls all players from that
 round in the next lobby, including folded players. Players can leave the lobby before the host
-starts. The start operation collects the base from each enrolled current server member in one transaction. Play proceeds in ascending Discord user ID order. Fold
+starts. The start operation collects the base from each enrolled current server member in one transaction. Play proceeds in ascending Discord user ID order. Each
+new round starts with the next enrolled player after the previous round’s opener, wrapping to the
+first enrolled player if needed. Fold
 exits the round and forfeits any stake if the round settles. Call pays the current difference.
 Up and Jump raise by one and two counters and reopen action for the other players who can still act.
 
 A hand advances automatically through betting stages when the remaining players match the
 current bet and at least two players can still act. The next stage starts with the next eligible
-player in turn order after the previous stage’s opener. Each stage keeps the counter, paid amounts,
+player in turn order after the final action. Each stage keeps the counter, paid amounts,
 and shared pot. The host can finish betting once active players have matched the current counter, then enter the winners. Once the hand is settled or
 cancelled, the host or a server manager can permanently close the game with **게임 종료**.
 

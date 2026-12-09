@@ -368,21 +368,20 @@ integration(
 		await act(b, 'UP');
 		await act(a, 'CALL');
 		for (let stage = 2; stage <= 6; stage++) {
-			const [first, second] = stage % 2 === 0 ? [b, a] : [a, b];
 			expect((await view()).round).toMatchObject({
 				stage,
 				status: 'BETTING',
 				pot: '280',
-				turnUserId: first.userId
+				turnUserId: b.userId
 			});
-			await act(first, 'CALL');
-			await act(second, 'CALL');
+			await act(b, 'CALL');
+			await act(a, 'CALL');
 		}
 		expect((await view()).round).toMatchObject({
 			stage: 7,
 			status: 'BETTING',
 			pot: '280',
-			turnUserId: a.userId
+			turnUserId: b.userId
 		});
 		await run(a, sessionId, { operation: 'finish', turn: (await view()).round!.token });
 		await run(a, sessionId, {
@@ -446,7 +445,7 @@ integration(
 		await move(a, { operation: 'act', action: 'JUMP', turn: '1:0' });
 		await move(b, { operation: 'act', action: 'CALL', turn: '1:1' });
 		for (let stage = 2; stage <= 6; stage++) {
-			for (const player of stage % 2 === 0 ? [b, a] : [a, b])
+			for (const player of [a, b])
 				await move(player, { operation: 'act', action: 'CALL', turn: (await view()).round!.token });
 		}
 		await move(a, { operation: 'finish', turn: (await view()).round!.token });
@@ -464,7 +463,13 @@ integration(
 		await optIn(1, [c]);
 		await move(a, await startInput([a, c]));
 		let current = await view();
-		expect(current.round).toMatchObject({ sequence: 2, counter: 0, pot: '500', token: '2:0' });
+		expect(current.round).toMatchObject({
+			sequence: 2,
+			counter: 0,
+			pot: '500',
+			token: '2:0',
+			turnUserId: c.userId
+		});
 		expect(current.participants.map((player) => player.userId)).toEqual([a.userId, c.userId]);
 		expect(current.queue).toHaveLength(0);
 		expect(current.upcoming).toEqual({
@@ -482,9 +487,8 @@ integration(
 			'stale'
 		);
 
-		await move(a, { operation: 'act', action: 'CALL', turn: '2:0' });
-		await move(c, { operation: 'act', action: 'FOLD', turn: '2:1' });
-		await move(a, { operation: 'cancel', turn: '2:2' });
+		await move(c, { operation: 'act', action: 'FOLD', turn: '2:0' });
+		await move(a, { operation: 'cancel', turn: '2:1' });
 		current = await view();
 		expect(current.round?.status).toBe('CANCELLED');
 		expect(current.upcoming).toMatchObject({ sequence: 3, reusesCondition: true });
@@ -508,6 +512,7 @@ integration(
 		current = await view();
 		expect(current.round).toMatchObject({
 			sequence: 3,
+			turnUserId: a.userId,
 			counter: 0,
 			pot: '500',
 			condition: { baseAmount: '250', multiplier: '1.5', upMultiplier: '1.2', maxCounter: 4 }
@@ -532,6 +537,7 @@ integration(
 		current = await view();
 		expect(current.round).toMatchObject({
 			sequence: 4,
+			turnUserId: b.userId,
 			counter: 0,
 			pot: '160',
 			condition: { baseAmount: '80' }
