@@ -162,6 +162,14 @@ integration(
 				run(b, sessionId, { operation: 'act', turn: '1:1', action: 'CALL' })
 			).rejects.toThrow('balance');
 			const beforeReboot = await sessionView(key, b.userId);
+			expect(beforeReboot.participants.map((player) => player.balance)).toEqual([
+				'9800',
+				'19',
+				'9900'
+			]);
+			expect((await sessionView(key)).participants.every((player) => player.balance === null)).toBe(
+				true
+			);
 			expect(beforeReboot.actions.find((action) => action.action === 'ALL_IN')).toMatchObject({
 				eligible: true,
 				additional: '19'

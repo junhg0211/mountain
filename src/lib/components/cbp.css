@@ -708,6 +708,10 @@ body:has(.cbp) {
 .cbp tbody tr.current-player {
 	background: #223930;
 }
+.cbp tbody tr.folded-player {
+	background: #10171e;
+	color: var(--muted);
+}
 .cbp .align-end {
 	text-align: end;
 	font-variant-numeric: tabular-nums;

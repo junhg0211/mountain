@@ -18,6 +18,7 @@
 		view.participants.find((player) => player.userId === round?.turnUserId)?.name
 	);
 	let isMyTurn = $derived(Boolean(round?.turnUserId && round.turnUserId === view.userId));
+	let showBalances = $derived(view.participants.some((player) => player.balance !== null));
 	let hasPayout = $derived(view.participants.some((player) => player.payout !== null));
 
 	const submit: SubmitFunction = ({ cancel }) => {
@@ -265,12 +266,16 @@
 									<th scope="col">상태</th>
 									<th scope="col" class="align-end">수락 카운터</th>
 									<th scope="col" class="align-end">지불액</th>
+									{#if showBalances}<th scope="col" class="align-end">Fluer 잔액</th>{/if}
 									{#if hasPayout}<th scope="col" class="align-end">배분액</th>{/if}
 								</tr>
 							</thead>
 							<tbody>
 								{#each view.participants as player (player.userId)}
-									<tr class:current-player={player.userId === round.turnUserId}>
+									<tr
+										class:current-player={player.userId === round.turnUserId}
+										class:folded-player={player.folded}
+									>
 										<th scope="row">{player.name}</th>
 										<td
 											>{player.folded
@@ -283,6 +288,13 @@
 										>
 										<td class="align-end">{player.acceptedCounter}</td>
 										<td class="align-end"><FluerAmount value={player.committed} /></td>
+										{#if showBalances}
+											<td class="align-end">
+												{#if player.balance !== null}<FluerAmount
+														value={player.balance}
+													/>{:else}—{/if}
+											</td>
+										{/if}
 										{#if hasPayout}
 											<td class="align-end"
 												>{#if player.payout === null}—{:else}<FluerAmount

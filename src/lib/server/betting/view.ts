@@ -215,6 +215,18 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			: null;
 
 		const ownParticipant = participants.find((player) => player.userId === userId);
+		const participantBalances = new Map<string, string>();
+		if (ownParticipant) {
+			const wallets = await tx`
+				SELECT p.user_id, CAST(COALESCE(w.balance, 0) AS CHAR) AS balance
+				FROM cbp_participants p LEFT JOIN fluer_wallets w
+					ON w.guild_id=p.guild_id AND w.user_id=p.user_id
+				WHERE p.guild_id=${guildId} AND p.session_id=${sessionId} AND p.sequence=${sequence}
+			`;
+			for (const wallet of wallets) {
+				participantBalances.set(String(wallet.user_id), String(wallet.balance));
+			}
+		}
 		const committed = BigInt(ownParticipant?.committed ?? '0');
 		const turn = round?.status === 'BETTING' && round.turnUserId === userId;
 		const fluer = userId ? await fluerDetails(tx, guildId, userId) : null;
@@ -246,7 +258,10 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			round,
 			upcoming,
 			pastRounds,
-			participants,
+			participants: participants.map((player) => ({
+				...player,
+				balance: participantBalances.get(player.userId) ?? null
+			})),
 			lobby,
 			queue,
 			events,
