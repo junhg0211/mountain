@@ -69,11 +69,12 @@ export function personalButtons(view: SessionView, language: Language, host: boo
 					.setDisabled(!eligible)
 			)
 		),
-		...(host && round.canFinish
+		...(host
 			? [
 					new ActionRowBuilder<ButtonBuilder>().addComponents(
 						new ButtonBuilder()
 							.setStyle(ButtonStyle.Secondary)
+							.setDisabled(!round.canFinish)
 							.setCustomId(`cbp:finish:${view.id}:${round.token}`)
 							.setLabel(localized(language, 'Finish betting', '베팅 마무리', 'ベット終了'))
 					)

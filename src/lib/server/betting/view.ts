@@ -194,7 +194,6 @@ export async function sessionView(key: SessionKey, userId?: string) {
 						),
 					canFinish: canFinishBetting(
 						dbRound.status,
-						stage,
 						participants.every(
 							(player) =>
 								player.folded || player.allIn || player.acceptedCounter === Number(dbRound.counter)

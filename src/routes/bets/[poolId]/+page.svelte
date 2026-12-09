@@ -104,6 +104,9 @@
 							</p>
 							<span class="subtle-count">{view.lobby.length}명</span>
 						</div>
+						{#if view.sequence > 0}
+							<p class="muted">직전 판 참가자는 다음 판에 자동 등록됩니다.</p>
+						{/if}
 						{#if upcoming}
 							<p class="muted">
 								판이 시작되면 참가자마다 기본금 <strong
@@ -225,10 +228,13 @@
 									</button>
 								{/each}
 							</form>
-							{#if host && round.canFinish}
+							{#if host}
 								<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
 									{@render fields('finish')}
-									<button disabled={pending}>베팅 마무리</button>
+									<button disabled={pending || !round.canFinish}>베팅 마무리</button>
+									{#if !round.canFinish}<span class="muted"
+											>남은 플레이어가 현재 베팅액을 맞추면 마무리할 수 있습니다.</span
+										>{/if}
 								</form>
 							{/if}
 							<details class="action-help">

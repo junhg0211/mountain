@@ -28,7 +28,6 @@ import {
 	MAX_PLAYERS,
 	MAX_QUEUE_ENTRIES,
 	nextRoundCondition,
-	readBettingStage,
 	readCondition,
 	readDailyWager,
 	readLobby,
@@ -236,8 +235,7 @@ export async function mutateSession(
 							Number(player.all_in) ||
 							Number(player.committed_counter) === Number(round.counter)
 					);
-					if (!canFinishBetting(round.status, await readBettingStage(tx, roundKey), allMatched))
-						throw new CbpError('state');
+					if (!canFinishBetting(round.status, allMatched)) throw new CbpError('state');
 					await tx`UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1, turn_user_id=NULL
 						WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
 					await recordAction(
@@ -617,6 +615,11 @@ async function processResult(
 		}
 		await tx`
 			DELETE FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${sessionId} AND id=${String(round.queue_id)}
+		`;
+		await tx`
+			INSERT INTO cbp_lobby (guild_id, session_id, user_id)
+			SELECT guild_id, session_id, user_id FROM cbp_participants
+			WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 		`;
 	}
 	const terminal = status === 'SETTLED' || status === 'CANCELLED';

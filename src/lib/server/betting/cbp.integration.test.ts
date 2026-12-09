@@ -446,10 +446,12 @@ integration(
 			reusesCondition: false,
 			condition: { baseAmount: '250', multiplier: '1.5', upMultiplier: '1.2', maxCounter: 4 }
 		});
-		expect((await view()).lobby).toHaveLength(0);
-		await expect(move(a, await startInput([a, b]))).rejects.toThrow('lobby');
-
-		await optIn(1, [a, c]);
+		expect((await view()).lobby.map((member) => member.userId).sort()).toEqual(
+			[a.userId, b.userId].sort()
+		);
+		expect(await readDailyWager(db, guildId, a.userId)).toBe(300n);
+		await move(b, { operation: 'leave', sequence: 1 });
+		await optIn(1, [c]);
 		await move(a, await startInput([a, c]));
 		let current = await view();
 		expect(current.round).toMatchObject({ sequence: 2, counter: 0, pot: '500', token: '2:0' });
@@ -483,7 +485,9 @@ integration(
 		});
 		expect(await readDailyWager(db, guildId, c.userId)).toBe(0n);
 
-		await optIn(2, [a, b]);
+		expect(current.lobby.map((member) => member.userId)).toContain(c.userId);
+		await move(c, { operation: 'leave', sequence: 2 });
+		await optIn(2, [b]);
 		const request = crypto.randomUUID();
 		const startThird = await startInput([a, b]);
 		const outcomes = await Promise.all([
@@ -513,7 +517,8 @@ integration(
 		await move(a, { operation: 'act', action: 'FOLD', turn: '3:0' });
 		await move(a, { operation: 'result', winners: [b.userId], turn: '3:1' });
 		await move(a, { operation: 'settle', turn: '3:2' });
-		await optIn(3, [b, c]);
+		await move(a, { operation: 'leave', sequence: 3 });
+		await optIn(3, [c]);
 		await move(a, await startInput([b, c]));
 		current = await view();
 		expect(current.round).toMatchObject({

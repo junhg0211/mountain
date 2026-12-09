@@ -29,14 +29,16 @@ Fluer can be sent to other human members of the same server. It cannot be redeem
 
 The host enters a positive integer base, a Jump multiplier, and a maximum counter. The next round
 uses the first queued entry. An empty queue inherits the most recent round’s base, Jump multiplier,
-and maximum counter. The dashboard previews those conditions and the host starts the round after
-players opt in. Adding a queued entry takes priority over inherited conditions. The host can change
-future entries while a round is running. Each round retains the original Jump multiplier and derives Up as `round(sqrt(Jump), 1)`. Both interfaces
+and maximum counter. The dashboard previews those conditions before the host starts the round.
+Adding a queued entry takes priority over inherited conditions. The host can change future entries
+while a round is running. Each round retains the original Jump multiplier and derives Up as
+`round(sqrt(Jump), 1)`. Both interfaces
 show the derived Up value. Counter targets always use the base and the counter, so the same counter
 has the same target whichever sequence of raises reached it.
 
-Players opt in separately for each round. The start operation collects the base from each enrolled
-current server member in one transaction. Play proceeds in ascending Discord user ID order. Fold
+Players opt in to the first round. Settlement or cancellation enrolls all players from that
+round in the next lobby, including folded players. Players can leave the lobby before the host
+starts. The start operation collects the base from each enrolled current server member in one transaction. Play proceeds in ascending Discord user ID order. Fold
 exits the round and forfeits any stake if the round settles. Call pays the current difference.
 Up and Jump raise by one and two counters and reopen action for the other players who can still act.
 
@@ -55,7 +57,6 @@ remaining amount evenly. Leftover units go to winners in ascending Discord user 
 Cancelling an unsettled round returns all commitments, including folded commitments, and restores
 each debit to the date on which it was recorded. Settlement and cancellation consume the current
 queue entry. The dashboard shows the latest round and summaries of up to ten earlier rounds.
-Players can decide whether to join the next round.
 
 ## Commands
 

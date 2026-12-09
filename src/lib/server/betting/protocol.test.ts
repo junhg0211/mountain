@@ -3,7 +3,7 @@ import { MAX_FLUER, parseFluer } from '../economy/fluer/units';
 import { purchasePrice } from '../economy/fluer/purchase';
 import { PURCHASE_RATE } from '../economy/fluer/rate-policy';
 import { targetAmount, upMultiplier, validateCondition } from './calculator';
-import { actionCost, bettingFee, splitPot } from './protocol';
+import { actionCost, bettingFee, canFinishBetting, splitPot } from './protocol';
 
 describe('CBP arithmetic', () => {
 	const condition = validateCondition('100', '2', 10)!;
@@ -60,4 +60,10 @@ describe('CBP arithmetic', () => {
 		expect(parseFluer(String(MAX_FLUER))).toBe(MAX_FLUER);
 		expect(purchasePrice({ purchaseQuantity: 10_000n, purchaseRate: PURCHASE_RATE })).toBe('0.20');
 	});
+});
+
+test('finish is available whenever active bets are matched', () => {
+	expect(canFinishBetting('BETTING', true)).toBe(true);
+	expect(canFinishBetting('BETTING', false)).toBe(false);
+	expect(canFinishBetting('SETTLED', true)).toBe(false);
 });

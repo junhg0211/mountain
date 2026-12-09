@@ -38,6 +38,6 @@ export function splitPot(pot: bigint, winnerIds: readonly string[]) {
 	}));
 }
 
-export function canFinishBetting(status: unknown, stage: number, allMatched: boolean) {
-	return status === 'BETTING' && stage > 1 && allMatched;
+export function canFinishBetting(status: unknown, allMatched: boolean) {
+	return status === 'BETTING' && allMatched;
 }
