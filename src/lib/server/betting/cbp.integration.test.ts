@@ -489,7 +489,8 @@ integration(
 		expect(current.pastRounds[0]).toMatchObject({
 			sequence: 1,
 			status: 'SETTLED',
-			grossPot: '600'
+			grossPot: '600',
+			payouts: [{ userId: a.userId, amount: '570' }]
 		});
 		await expect(move(b, { operation: 'act', action: 'CALL', turn: '1:1' })).rejects.toThrow(
 			'stale'
@@ -529,6 +530,7 @@ integration(
 			[2, 'CANCELLED', '500'],
 			[1, 'SETTLED', '600']
 		]);
+		expect(current.pastRounds[0].payouts).toEqual([]);
 		expect(await readDailyWager(db, guildId, a.userId)).toBe(550n);
 
 		await queue('80', '2', 5);

@@ -404,7 +404,12 @@
 								{#each view.pastRounds as past (past.sequence)}
 									<tr>
 										<th scope="row">{past.sequence}번째 판</th>
-										<td>{statusLabel(past.status)}</td>
+										<td>
+											{statusLabel(past.status)}
+											{#each past.payouts as payout (payout.userId)}
+												<div>{payout.name} · <FluerAmount value={payout.amount} prefix="+" /></div>
+											{/each}
+										</td>
 										<td
 											><FluerAmount value={past.condition.baseAmount} /> · Jump ×{past.condition
 												.multiplier} · 최대 {past.condition.maxCounter}</td

@@ -17,6 +17,7 @@ import {
 	readDailyWager,
 	readLobby,
 	readParticipants,
+	readPastRoundPayouts,
 	readPastRounds,
 	readQueue,
 	readRound,
@@ -136,14 +137,24 @@ export async function sessionView(key: SessionKey, userId?: string) {
 						reusesCondition: next.queueId === null
 					}
 				: null;
-		const pastRounds = (sequence > 1 ? ((await readPastRounds(tx, roundKey)) as Row[]) : []).map(
-			(row) => ({
-				sequence: Number(row.sequence),
-				status: row.status as 'SETTLED' | 'CANCELLED',
-				condition: readCondition(row),
-				grossPot: String(row.gross_pot)
-			})
-		);
+		const history = sequence > 1 ? ((await readPastRounds(tx, roundKey)) as Row[]) : [];
+		const oldestRound = history.at(-1);
+		const payouts = oldestRound
+			? ((await readPastRoundPayouts(tx, roundKey, Number(oldestRound.sequence))) as Row[])
+			: [];
+		const pastRounds = history.map((row) => ({
+			sequence: Number(row.sequence),
+			status: row.status as 'SETTLED' | 'CANCELLED',
+			condition: readCondition(row),
+			grossPot: String(row.gross_pot),
+			payouts: payouts
+				.filter((payout) => payout.sequence === row.sequence)
+				.map((payout) => ({
+					userId: String(payout.user_id),
+					name: String(payout.username ?? payout.user_id),
+					amount: String(payout.payout)
+				}))
+		}));
 		const lobby = ((await readLobby(tx, key)) as Row[]).map((row) => ({
 			userId: String(row.user_id),
 			name: String(row.username)
@@ -293,7 +304,8 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		view.ownerId,
 		...view.lobby.map((member) => member.userId),
 		...view.participants.map((member) => member.userId),
-		...view.events.map((event) => event.userId)
+		...view.events.map((event) => event.userId),
+		...view.pastRounds.flatMap((round) => round.payouts.map((payout) => payout.userId))
 	]);
 	return {
 		...view,
@@ -305,6 +317,13 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		participants: view.participants.map((member) => ({
 			...member,
 			name: names.get(member.userId) ?? member.name
+		})),
+		pastRounds: view.pastRounds.map((round) => ({
+			...round,
+			payouts: round.payouts.map((payout) => ({
+				...payout,
+				name: names.get(payout.userId) ?? payout.name
+			}))
 		})),
 		events: view.events.map((event) => ({ ...event, name: names.get(event.userId) ?? event.name }))
 	};

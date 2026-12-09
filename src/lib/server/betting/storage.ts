@@ -98,6 +98,24 @@ export function readPastRounds(db: SQL, { guildId, sessionId, sequence }: RoundK
 	`;
 }
 
+export function readPastRoundPayouts(
+	db: SQL,
+	{ guildId, sessionId, sequence }: RoundKey,
+	firstSequence: number
+) {
+	return db`
+		SELECT p.sequence, p.user_id, u.username, CAST(p.payout AS CHAR) AS payout
+		FROM cbp_participants p
+		JOIN cbp_rounds r
+			ON r.guild_id=p.guild_id AND r.session_id=p.session_id AND r.sequence=p.sequence
+		LEFT JOIN users u ON u.id=p.user_id
+		WHERE p.guild_id=${guildId} AND p.session_id=${sessionId}
+			AND p.sequence>=${firstSequence} AND p.sequence<${sequence}
+			AND r.status='SETTLED' AND p.payout IS NOT NULL
+		ORDER BY p.sequence DESC, p.user_id
+	`;
+}
+
 export function readParticipants(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
 	return db`
 		SELECT user_id, folded, all_in, committed_counter, last_action, pending_action,
