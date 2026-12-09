@@ -348,6 +348,133 @@ integration(
 );
 
 integration(
+	'starts successive rounds from the queue or the last condition with fresh rosters',
+	async () => {
+		const {
+			db,
+			guildId,
+			actors: [a, b, c]
+		} = await fixture();
+		for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 10_000n);
+
+		const sessionId = await createSession(a, 'Several rounds', crypto.randomUUID());
+		const key = { guildId, sessionId };
+		const view = () => sessionView(key, a.userId);
+		const move = (actor: Actor, mutation: Mutation) => run(actor, sessionId, mutation);
+		const optIn = async (sequence: number, players: Actor[]) => {
+			for (const player of players) await move(player, { operation: 'join', sequence });
+		};
+		const startInput = async (players: Actor[]): Promise<Mutation> => ({
+			operation: 'start',
+			version: (await view()).version,
+			eligibleUserIds: players.map((player) => player.userId)
+		});
+		const queue = async (base: string, multiplier: string, maxCounter: number) =>
+			move(a, {
+				operation: 'queue-add',
+				version: (await view()).version,
+				base,
+				multiplier,
+				maxCounter
+			});
+
+		await optIn(0, [a, b]);
+		expect((await view()).upcoming).toBeNull();
+		await expect(move(a, await startInput([a, b]))).rejects.toThrow('lobby');
+		await queue('100', '3', 2);
+		await queue('250', '1.5', 4);
+		await move(a, await startInput([a, b]));
+		await move(a, { operation: 'act', action: 'JUMP', turn: '1:0' });
+		await move(b, { operation: 'act', action: 'CALL', turn: '1:1' });
+		await move(a, { operation: 'result', winners: [a.userId], turn: '1:2' });
+		await move(a, { operation: 'settle', turn: '1:3' });
+		expect((await view()).upcoming).toEqual({
+			sequence: 2,
+			reusesCondition: false,
+			condition: { baseAmount: '250', multiplier: '1.5', upMultiplier: '1.2', maxCounter: 4 }
+		});
+		expect((await view()).lobby).toHaveLength(0);
+		await expect(move(a, await startInput([a, b]))).rejects.toThrow('lobby');
+
+		await optIn(1, [a, c]);
+		await move(a, await startInput([a, c]));
+		let current = await view();
+		expect(current.round).toMatchObject({ sequence: 2, counter: 0, pot: '500', token: '2:0' });
+		expect(current.participants.map((player) => player.userId)).toEqual([a.userId, c.userId]);
+		expect(current.queue).toHaveLength(0);
+		expect(current.upcoming).toEqual({
+			sequence: 3,
+			reusesCondition: true,
+			condition: { baseAmount: '250', multiplier: '1.5', upMultiplier: '1.2', maxCounter: 4 }
+		});
+		expect(current.pastRounds).toHaveLength(1);
+		expect(current.pastRounds[0]).toMatchObject({
+			sequence: 1,
+			status: 'SETTLED',
+			grossPot: '600'
+		});
+		await expect(move(b, { operation: 'act', action: 'CALL', turn: '1:1' })).rejects.toThrow(
+			'stale'
+		);
+
+		await move(a, { operation: 'act', action: 'CALL', turn: '2:0' });
+		await move(c, { operation: 'act', action: 'FOLD', turn: '2:1' });
+		await move(a, { operation: 'cancel', turn: '2:2' });
+		current = await view();
+		expect(current.round?.status).toBe('CANCELLED');
+		expect(current.upcoming).toMatchObject({ sequence: 3, reusesCondition: true });
+		expect((await listSessions(guildId))[0]).toMatchObject({
+			status: 'WAITING',
+			sequence: 3,
+			condition: { baseAmount: '250' }
+		});
+		expect(await readDailyWager(db, guildId, c.userId)).toBe(0n);
+
+		await optIn(2, [a, b]);
+		const request = crypto.randomUUID();
+		const startThird = await startInput([a, b]);
+		const outcomes = await Promise.all([
+			run(a, sessionId, startThird, request),
+			run(a, sessionId, startThird, request)
+		]);
+		expect(outcomes.sort()).toEqual([false, true]);
+		current = await view();
+		expect(current.round).toMatchObject({
+			sequence: 3,
+			counter: 0,
+			pot: '500',
+			condition: { baseAmount: '250', multiplier: '1.5', upMultiplier: '1.2', maxCounter: 4 }
+		});
+		expect(current.pastRounds.map((past) => [past.sequence, past.status, past.grossPot])).toEqual([
+			[2, 'CANCELLED', '500'],
+			[1, 'SETTLED', '600']
+		]);
+		expect(await readDailyWager(db, guildId, a.userId)).toBe(550n);
+
+		await queue('80', '2', 5);
+		expect((await view()).upcoming).toMatchObject({
+			sequence: 4,
+			reusesCondition: false,
+			condition: { baseAmount: '80', multiplier: '2', maxCounter: 5 }
+		});
+		await move(a, { operation: 'act', action: 'FOLD', turn: '3:0' });
+		await move(a, { operation: 'result', winners: [b.userId], turn: '3:1' });
+		await move(a, { operation: 'settle', turn: '3:2' });
+		await optIn(3, [b, c]);
+		await move(a, await startInput([b, c]));
+		current = await view();
+		expect(current.round).toMatchObject({
+			sequence: 4,
+			counter: 0,
+			pot: '160',
+			condition: { baseAmount: '80' }
+		});
+		expect(current.upcoming).toMatchObject({ sequence: 5, reusesCondition: true });
+	},
+	20_000
+);
+
+integration(
 	'legacy cutover backs up records, returns only open stakes and remaining house escrow, and is repeatable',
 	async () => {
 		const {

@@ -28,8 +28,10 @@ Fluer can be sent to other human members of the same server. It cannot be redeem
 ## Rounds and settlement
 
 The host enters a positive integer base, a Jump multiplier, and a maximum counter. The next round
-uses the first queued entry. The host can change future entries while that round is running. The
-round retains the original Jump multiplier and derives Up as `round(sqrt(Jump), 1)`. Both interfaces
+uses the first queued entry. An empty queue inherits the most recent round’s base, Jump multiplier,
+and maximum counter. The dashboard previews those conditions and the host starts the round after
+players opt in. Adding a queued entry takes priority over inherited conditions. The host can change
+future entries while a round is running. Each round retains the original Jump multiplier and derives Up as `round(sqrt(Jump), 1)`. Both interfaces
 show the derived Up value. Counter targets always use the base and the counter, so the same counter
 has the same target whichever sequence of raises reached it.
 
@@ -47,7 +49,8 @@ The host or a server manager proposes one or more non-folded winners. The previe
 remaining amount evenly. Leftover units go to winners in ascending Discord user ID order.
 Cancelling an unsettled round returns all commitments, including folded commitments, and restores
 each debit to the date on which it was recorded. Settlement and cancellation consume the current
-queue entry. Players can decide whether to join the next round.
+queue entry. The dashboard shows the latest round and summaries of up to ten earlier rounds.
+Players can decide whether to join the next round.
 
 ## Commands
 
@@ -60,7 +63,7 @@ queue entry. Players can decide whether to join the next round.
 | `/bet create` | Open a game session |
 | `/bet dashboard` | List games or display a game; the host or a server manager can publish a shared message |
 | `/bet join`, `/bet leave` | Opt in or out of the next round |
-| `/bet start` | Start the first queued round |
+| `/bet start` | Start with the first queued condition or repeat the most recent condition |
 | `/bet fold`, `/bet call`, `/bet up`, `/bet jump`, `/bet all-in` | Play the current turn using the round revision shown on the dashboard |
 | `/bet queue list\|add\|edit\|delete\|move` | View the full queue or manage future conditions as the host |
 | `/bet result` | Publish winners and proposed payouts |

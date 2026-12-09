@@ -58,6 +58,19 @@ export function queueAttachment(view: SessionView) {
 	return new AttachmentBuilder(Buffer.from(queueText(view)), { name: 'cbp-queue.txt' });
 }
 
+export function automaticNextRoundText(view: SessionView, language: Language) {
+	const upcoming = view.upcoming;
+	if (!upcoming?.reusesCondition) return null;
+	const { baseAmount, multiplier, upMultiplier, maxCounter } = upcoming.condition;
+	const title = localized(
+		language,
+		'Repeat last condition',
+		'직전 조건 자동 적용',
+		'直前の条件を再使用'
+	);
+	return `#${upcoming.sequence} · ${title} · ${baseAmount} ƒ · Jump ×${multiplier} · Up ×${upMultiplier} · N≤${maxCounter}`;
+}
+
 export function publicDashboard(guildId: string, view: SessionView, language: Language) {
 	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
 	const round = view.round;
@@ -87,7 +100,8 @@ export function publicDashboard(guildId: string, view: SessionView, language: La
 			`${t('Waiting for round', '참가 대기', '参加待ち')} #${view.sequence + 1} · ${view.lobby.length}`
 		);
 	lines.push(
-		`${t('Queued conditions', '대기 조건', '条件キュー')} ${view.queue.length}${view.queue[0] ? ` · ${view.queue[0].baseAmount} ƒ ×${view.queue[0].multiplier}` : ''}`
+		automaticNextRoundText(view, language) ??
+			`${t('Queued conditions', '대기 조건', '条件キュー')} ${view.queue.length}${view.queue[0] ? ` · ${view.queue[0].baseAmount} ƒ ×${view.queue[0].multiplier}` : ''}`
 	);
 	const recent = view.events
 		.slice(0, 2)

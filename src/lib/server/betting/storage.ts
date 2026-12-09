@@ -65,6 +65,18 @@ export async function readRound(db: SQL, { guildId, sessionId, sequence }: Round
 	return round as Row | undefined;
 }
 
+export function readPastRounds(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
+	return db`
+		SELECT r.sequence, r.status, CAST(r.base_amount AS CHAR) AS base_amount, r.multiplier,
+			r.max_counter, CAST(COALESCE((SELECT SUM(p.committed_amount) FROM cbp_participants p
+				WHERE p.guild_id=r.guild_id AND p.session_id=r.session_id AND p.sequence=r.sequence), 0) AS CHAR) AS gross_pot
+		FROM cbp_rounds r
+		WHERE r.guild_id=${guildId} AND r.session_id=${sessionId} AND r.sequence<${sequence}
+			AND r.status IN ('SETTLED', 'CANCELLED')
+		ORDER BY r.sequence DESC LIMIT 10
+	`;
+}
+
 export function readParticipants(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
 	return db`
 		SELECT user_id, folded, all_in, committed_counter, last_action, pending_action,
@@ -98,6 +110,11 @@ export function readCondition(row: Row): BettingCondition {
 		upMultiplier: upMultiplier(String(row.multiplier)),
 		maxCounter: Number(row.max_counter)
 	};
+}
+
+export function nextRoundCondition(queued: Row | undefined, lastRound: Row | undefined) {
+	if (queued) return { queueId: String(queued.id), condition: readCondition(queued) };
+	return lastRound ? { queueId: null, condition: readCondition(lastRound) } : null;
 }
 
 export function isOpenRound(round: Row | undefined) {

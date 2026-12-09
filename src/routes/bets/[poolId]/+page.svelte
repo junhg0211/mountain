@@ -9,6 +9,7 @@
 	let { data, form } = $props();
 	let view = $derived(data.view);
 	let round = $derived(view.round);
+	let upcoming = $derived(view.upcoming);
 	let host = $derived(data.canManage || view.ownerId === view.userId);
 	let owner = $derived(view.ownerId === view.userId);
 	let pending = $state(false);
@@ -41,7 +42,7 @@
 	{#if operation}<input type="hidden" name="operation" value={operation} />{/if}
 {/snippet}
 
-{#snippet conditionFields(entry?: (typeof view.queue)[number])}
+{#snippet conditionFields(entry?: NonNullable<typeof view.upcoming>['condition'])}
 	<label
 		>기본금 (Fluer)
 		<input
@@ -101,12 +102,15 @@
 							</p>
 							<span class="subtle-count">{view.lobby.length}명</span>
 						</div>
-						{#if view.queue[0]}
+						{#if upcoming}
 							<p class="muted">
 								판이 시작되면 참가자마다 기본금 <strong
-									><FluerAmount value={view.queue[0].baseAmount} /></strong
+									><FluerAmount value={upcoming.condition.baseAmount} /></strong
 								>이 차감됩니다.
+								{#if upcoming.reusesCondition}직전 판과 같은 조건으로 진행합니다.{/if}
 							</p>
+						{:else}
+							<p class="muted">개설자가 조건을 추가하면 첫 판을 시작할 수 있습니다.</p>
 						{/if}
 						<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
 							{@render fields()}
@@ -125,7 +129,7 @@
 									class="button-primary"
 									name="operation"
 									value="start"
-									disabled={pending || view.lobby.length < 2 || !view.queue.length}>판 시작</button
+									disabled={pending || view.lobby.length < 2 || !upcoming}>판 시작</button
 								>
 							{/if}
 						</form>
@@ -341,6 +345,40 @@
 					</div>
 				</section>
 			{/if}
+			{#if view.pastRounds.length}
+				<section class="panel data-panel">
+					<header class="section-heading panel-heading">
+						<h2>이전 라운드</h2>
+						{#if view.pastRounds.length === 10}<span class="subtle-count">최근 10개</span>{/if}
+					</header>
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex (Keep scrollable tables keyboard accessible.) -->
+					<div class="table-scroll" role="region" aria-label="이전 라운드 표" tabindex="0">
+						<table>
+							<thead>
+								<tr>
+									<th scope="col">판</th>
+									<th scope="col">결과</th>
+									<th scope="col">조건</th>
+									<th scope="col" class="align-end">전체 판돈</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each view.pastRounds as past (past.sequence)}
+									<tr>
+										<th scope="row">{past.sequence}번째 판</th>
+										<td>{statusLabel(past.status)}</td>
+										<td
+											><FluerAmount value={past.condition.baseAmount} /> · Jump ×{past.condition
+												.multiplier} · 최대 {past.condition.maxCounter}</td
+										>
+										<td class="align-end"><FluerAmount value={past.grossPot} /></td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			{/if}
 		</div>
 
 		<aside class="board-aside">
@@ -383,8 +421,28 @@
 					<h2>조건 대기열</h2>
 					<span class="subtle-count">{view.queue.length}개</span>
 				</header>
-				{#if !view.queue.length}<p class="queue-empty muted">대기 중인 판이 없습니다.</p>{/if}
-				{#if view.queue.length}
+				{#if upcoming?.reusesCondition}
+					<div class="queue-item">
+						<div class="section-heading">
+							<h3>{upcoming.sequence}번째 판 · 자동 적용</h3>
+							<strong class="queue-base"
+								><FluerAmount value={upcoming.condition.baseAmount} /></strong
+							>
+						</div>
+						<dl class="compact-metrics queue-rules">
+							<div>
+								<dt>Jump / Up</dt>
+								<dd>×{upcoming.condition.multiplier} / ×{upcoming.condition.upMultiplier}</dd>
+							</div>
+							<div>
+								<dt>최대 카운터</dt>
+								<dd>{upcoming.condition.maxCounter}</dd>
+							</div>
+						</dl>
+					</div>
+				{:else if !view.queue.length}
+					<p class="queue-empty muted">등록된 조건이 없습니다.</p>
+				{:else}
 					<ol class="queue-list">
 						{#each view.queue as entry, index (entry.id)}
 							<li class="queue-item">
@@ -453,7 +511,7 @@
 						<summary>조건 추가</summary>
 						<form method="POST" action={moveUrl} use:enhance={submit} class="queue-form">
 							{@render fields('queue-add')}
-							{@render conditionFields()}
+							{@render conditionFields(upcoming?.reusesCondition ? upcoming.condition : undefined)}
 							<div class="form-inline form-span">
 								<button class="button-primary" disabled={pending}>추가</button>
 							</div>

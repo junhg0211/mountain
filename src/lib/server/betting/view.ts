@@ -11,10 +11,12 @@ import {
 	assertCbpAvailable,
 	CbpError,
 	isOpenRound,
+	nextRoundCondition,
 	readCondition,
 	readDailyWager,
 	readLobby,
 	readParticipants,
+	readPastRounds,
 	readQueue,
 	readRound,
 	readSession,
@@ -71,7 +73,6 @@ export async function listSessions(guildId: string) {
 				THEN r.multiplier ELSE COALESCE(q.multiplier,r.multiplier) END AS multiplier,
 			CASE WHEN r.status IN ('BETTING','BETTING_CLOSED','SETTLEMENT_PENDING')
 				THEN r.max_counter ELSE COALESCE(q.max_counter,r.max_counter) END AS max_counter,
-			(q.id IS NOT NULL) AS has_queue,
 			(SELECT COUNT(*) FROM cbp_lobby l WHERE l.guild_id=s.guild_id AND l.session_id=s.id) AS lobby_count,
 			(SELECT COUNT(*) FROM cbp_participants p WHERE p.guild_id=s.guild_id AND p.session_id=s.id
 				AND p.sequence=s.round_sequence AND p.folded=FALSE) AS active_count
@@ -87,15 +88,14 @@ export async function listSessions(guildId: string) {
 	);
 	return (rows as Row[]).map((row) => {
 		const active = Boolean(row.status && isOpenRound(row));
-		const waiting = !active && (!row.status || Number(row.has_queue) || Number(row.lobby_count));
 		const condition = row.base_amount === null ? null : readCondition(row);
 		return {
 			id: String(row.id),
 			title: String(row.title),
 			ownerName: names.get(String(row.owner_id)) ?? String(row.owner_name),
 			participantCount: Number(active ? row.active_count : row.lobby_count),
-			sequence: Number(row.round_sequence) + (waiting || !row.round_sequence ? 1 : 0),
-			status: (waiting ? 'WAITING' : row.status) as RoundStatus,
+			sequence: Number(row.round_sequence) + (active ? 0 : 1),
+			status: (active ? row.status : 'WAITING') as RoundStatus,
 			pot: String(row.pot ?? '0'),
 			condition,
 			maximum: condition ? String(targetAmount(condition, condition.maxCounter)) : null
@@ -115,16 +115,33 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		const roundKey = { ...key, sequence };
 		const dbRound = await readRound(tx, roundKey);
 		const active = isOpenRound(dbRound);
-		const queue = ((await readQueue(tx, key)) as Row[])
-			.filter((entry) => !active || dbRound?.queue_id !== entry.id)
-			.map((entry) => {
-				const condition = readCondition(entry);
-				return {
-					id: String(entry.id),
-					...condition,
-					maximum: String(targetAmount(condition, condition.maxCounter))
-				};
-			});
+		const waitingEntries = ((await readQueue(tx, key)) as Row[]).filter(
+			(entry) => !active || dbRound?.queue_id !== entry.id
+		);
+		const queue = waitingEntries.map((entry) => {
+			const condition = readCondition(entry);
+			return {
+				id: String(entry.id),
+				...condition,
+				maximum: String(targetAmount(condition, condition.maxCounter))
+			};
+		});
+		const next = nextRoundCondition(waitingEntries[0], dbRound);
+		const upcoming = next
+			? {
+					sequence: sequence + 1,
+					condition: next.condition,
+					reusesCondition: next.queueId === null
+				}
+			: null;
+		const pastRounds = (sequence > 1 ? ((await readPastRounds(tx, roundKey)) as Row[]) : []).map(
+			(row) => ({
+				sequence: Number(row.sequence),
+				status: row.status as 'SETTLED' | 'CANCELLED',
+				condition: readCondition(row),
+				grossPot: String(row.gross_pot)
+			})
+		);
 		const lobby = ((await readLobby(tx, key)) as Row[]).map((row) => ({
 			userId: String(row.user_id),
 			name: String(row.username)
@@ -209,6 +226,8 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			sequence,
 			active,
 			round,
+			upcoming,
+			pastRounds,
 			participants,
 			lobby,
 			queue,

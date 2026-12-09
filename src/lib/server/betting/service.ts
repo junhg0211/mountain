@@ -10,7 +10,7 @@ import {
 	type FluerPolicy
 } from '../economy/fluer/wallet';
 import { MAX_FLUER } from '../economy/fluer/units';
-import { targetAmount, validateCondition } from './calculator';
+import { targetAmount, validateCondition, type BettingCondition } from './calculator';
 import { ACTIONS, actionCost, bettingFee, splitPot, type BettingAction } from './protocol';
 import {
 	assertCbpAvailable,
@@ -18,6 +18,7 @@ import {
 	isOpenRound,
 	MAX_PLAYERS,
 	MAX_QUEUE_ENTRIES,
+	nextRoundCondition,
 	readCondition,
 	readDailyWager,
 	readLobby,
@@ -187,7 +188,8 @@ export async function mutateSession(
 					requestId,
 					policy,
 					input.eligibleUserIds,
-					date
+					date,
+					round
 				);
 				break;
 			case 'act':
@@ -260,11 +262,7 @@ async function changeQueue(
 			return;
 		}
 		if (entries.length >= MAX_QUEUE_ENTRIES) throw new CbpError('invalid');
-		const position = Number(queue.at(-1)?.position ?? 0) + 1;
-		await tx`
-			INSERT INTO cbp_queue (guild_id, session_id, id, position, base_amount, multiplier, max_counter)
-			VALUES (${guildId}, ${sessionId}, ${crypto.randomUUID()}, ${position}, ${baseAmount}, ${multiplier}, ${maxCounter})
-		`;
+		await insertQueueEntry(tx, key, condition, Number(queue.at(-1)?.position ?? 0) + 1);
 		return;
 	}
 
@@ -287,6 +285,20 @@ async function changeQueue(
 	}
 }
 
+async function insertQueueEntry(
+	tx: TransactionSQL,
+	{ guildId, sessionId }: SessionKey,
+	{ baseAmount, multiplier, maxCounter }: BettingCondition,
+	position: number
+) {
+	const id = crypto.randomUUID();
+	await tx`
+		INSERT INTO cbp_queue (guild_id, session_id, id, position, base_amount, multiplier, max_counter)
+		VALUES (${guildId}, ${sessionId}, ${id}, ${position}, ${baseAmount}, ${multiplier}, ${maxCounter})
+	`;
+	return id;
+}
+
 async function startRound(
 	tx: TransactionSQL,
 	key: RoundKey,
@@ -294,23 +306,26 @@ async function startRound(
 	requestId: string,
 	policy: FluerPolicy,
 	eligibleIds: readonly string[],
-	date: string
+	date: string,
+	lastRound: Row | undefined
 ) {
 	const { guildId, sessionId, sequence } = key;
 	const [entry] = await readQueue(tx, key);
+	const next = nextRoundCondition(entry, lastRound);
 	const lobby = await readLobby(tx, key);
 	const players: string[] = lobby
 		.map((row: Row) => String(row.user_id))
 		.filter((id: string) => eligibleIds.includes(id));
-	if (!entry || players.length < 2) throw new CbpError('lobby');
-	const { baseAmount, multiplier, maxCounter } = readCondition(entry);
+	if (!next || players.length < 2) throw new CbpError('lobby');
+	const { baseAmount, multiplier, maxCounter } = next.condition;
 	const stake = BigInt(baseAmount);
 	const pot = stake * BigInt(players.length);
 	if (pot > MAX_FLUER) throw new FluerError('range');
+	const queueId = next.queueId ?? (await insertQueueEntry(tx, key, next.condition, 1));
 	await tx`
 		INSERT INTO cbp_rounds (guild_id, session_id, sequence, queue_id, base_amount, multiplier,
 			max_counter, pot, turn_user_id, status)
-		VALUES (${guildId}, ${sessionId}, ${sequence}, ${String(entry.id)}, ${baseAmount}, ${multiplier},
+		VALUES (${guildId}, ${sessionId}, ${sequence}, ${queueId}, ${baseAmount}, ${multiplier},
 			${maxCounter}, ${String(pot)}, ${players[0]}, 'BETTING')
 	`;
 	for (const userId of players) {

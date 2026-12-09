@@ -8,6 +8,7 @@ import {
 import { getLanguage } from '../../i18n';
 import { ensureUser } from '../../../db/users';
 import {
+	automaticNextRoundText,
 	dashboardLink,
 	personalButtons,
 	publicDashboard,
@@ -284,7 +285,7 @@ const data = describe(
 	);
 
 function renderQueue(view: SessionView, language: Language) {
-	const content = queueText(view);
+	const content = automaticNextRoundText(view, language) ?? queueText(view);
 	if (!content)
 		return {
 			content: localized(
