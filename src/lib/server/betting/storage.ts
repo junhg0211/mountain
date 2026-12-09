@@ -59,7 +59,9 @@ export function readSession(db: SQL, { guildId, sessionId }: SessionKey, lock = 
 export async function readRound(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
 	const [round] = await db`
 		SELECT queue_id, CAST(base_amount AS CHAR) AS base_amount, multiplier, max_counter,
-			counter, CAST(pot AS CHAR) AS pot, CAST(fee AS CHAR) AS fee, status, turn_user_id, revision
+			counter, CAST(pot AS CHAR) AS pot, CAST(fee AS CHAR) AS fee, status, turn_user_id, revision,
+			EXISTS(SELECT 1 FROM cbp_actions WHERE guild_id=${guildId} AND session_id=${sessionId}
+				AND sequence=${sequence} AND action='FINISH') AS betting_finished
 		FROM cbp_rounds WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;
 	return round as Row | undefined;

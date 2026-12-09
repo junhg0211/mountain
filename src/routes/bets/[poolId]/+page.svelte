@@ -225,6 +225,12 @@
 									</button>
 								{/each}
 							</form>
+							{#if host && round.canFinish}
+								<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
+									{@render fields('finish')}
+									<button disabled={pending}>베팅 마무리</button>
+								</form>
+							{/if}
 							<details class="action-help">
 								<summary>올인 규칙</summary>
 								<p>

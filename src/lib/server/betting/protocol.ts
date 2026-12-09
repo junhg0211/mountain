@@ -21,8 +21,6 @@ export function actionCost(
 	};
 }
 
-export const MAX_BETTING_STAGES = 4;
-
 export function canAdvanceBettingStage(status: unknown, availablePlayers: number) {
 	return status === 'BETTING_CLOSED' && availablePlayers >= 2;
 }
@@ -38,4 +36,8 @@ export function splitPot(pot: bigint, winnerIds: readonly string[]) {
 		userId,
 		amount: pot / count + (BigInt(index) < pot % count ? 1n : 0n)
 	}));
+}
+
+export function canFinishBetting(status: unknown, stage: number, allMatched: boolean) {
+	return status === 'BETTING' && stage > 1 && allMatched;
 }

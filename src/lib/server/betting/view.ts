@@ -5,7 +5,7 @@ import { ensurePolicy, readPolicy, readWallet } from '../economy/fluer/wallet';
 import { MAX_FLUER } from '../economy/fluer/units';
 import { purchasePrice } from '../economy/fluer/purchase';
 import { targetAmount } from './calculator';
-import { ACTIONS, actionCost, canAdvanceBettingStage, MAX_BETTING_STAGES } from './protocol';
+import { ACTIONS, actionCost, canAdvanceBettingStage, canFinishBetting } from './protocol';
 import { roundToken } from './service';
 import {
 	assertCbpAvailable,
@@ -187,11 +187,19 @@ export async function sessionView(key: SessionKey, userId?: string) {
 					sequence,
 					stage,
 					canAdvance:
-						stage < MAX_BETTING_STAGES &&
+						!Number(dbRound.betting_finished) &&
 						canAdvanceBettingStage(
 							dbRound.status,
 							participants.filter((player) => !player.folded && !player.allIn).length
 						),
+					canFinish: canFinishBetting(
+						dbRound.status,
+						stage,
+						participants.every(
+							(player) =>
+								player.folded || player.allIn || player.acceptedCounter === Number(dbRound.counter)
+						)
+					),
 					status: dbRound.status as RoundStatus,
 					counter: Number(dbRound.counter),
 					pot: String(dbRound.pot),

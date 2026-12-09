@@ -348,7 +348,7 @@ integration(
 );
 
 integration(
-	'advances four stages automatically and permanently closes a settled game',
+	'advances beyond four stages automatically and permanently closes a settled game',
 	async () => {
 		const {
 			db,
@@ -362,7 +362,7 @@ integration(
 		await expect(
 			run(a, sessionId, { operation: 'end', version: (await view()).version })
 		).rejects.toThrow('state');
-		for (let stage = 1; stage <= 4; stage++) {
+		for (let stage = 1; stage <= 6; stage++) {
 			expect((await view()).round).toMatchObject({ stage, status: 'BETTING', pot: '200' });
 			for (const player of [a, b])
 				await run(player, sessionId, {
@@ -371,7 +371,8 @@ integration(
 					turn: (await view()).round!.token
 				});
 		}
-		expect((await view()).round).toMatchObject({ stage: 4, status: 'BETTING_CLOSED', pot: '200' });
+		expect((await view()).round).toMatchObject({ stage: 7, status: 'BETTING', pot: '200' });
+		await run(a, sessionId, { operation: 'finish', turn: (await view()).round!.token });
 		await run(a, sessionId, {
 			operation: 'result',
 			winners: [a.userId],
@@ -433,10 +434,11 @@ integration(
 		await move(a, await startInput([a, b]));
 		await move(a, { operation: 'act', action: 'JUMP', turn: '1:0' });
 		await move(b, { operation: 'act', action: 'CALL', turn: '1:1' });
-		for (let stage = 2; stage <= 4; stage++) {
+		for (let stage = 2; stage <= 6; stage++) {
 			for (const player of [a, b])
 				await move(player, { operation: 'act', action: 'CALL', turn: (await view()).round!.token });
 		}
+		await move(a, { operation: 'finish', turn: (await view()).round!.token });
 		await move(a, { operation: 'result', winners: [a.userId], turn: (await view()).round!.token });
 		await move(a, { operation: 'settle', turn: (await view()).round!.token });
 		expect((await view()).upcoming).toEqual({

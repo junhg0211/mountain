@@ -16,7 +16,7 @@ import {
 	actionCost,
 	bettingFee,
 	canAdvanceBettingStage,
-	MAX_BETTING_STAGES,
+	canFinishBetting,
 	splitPot,
 	type BettingAction
 } from './protocol';
@@ -55,6 +55,7 @@ export type Mutation =
 	| { operation: 'act'; turn: string; action: BettingAction }
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
+	| { operation: 'finish'; turn: string }
 	| { operation: 'end'; version: number }
 	| { operation: 'settle' | 'cancel'; turn: string }
 	| {
@@ -217,6 +218,7 @@ export async function mutateSession(
 				assertRoundToken(roundKey, round, input.turn);
 				await playTurn(tx, roundKey, round, userId, requestId, policy, input.action, date);
 				break;
+			case 'finish':
 			case 'advance':
 			case 'result':
 			case 'settle':
@@ -224,9 +226,31 @@ export async function mutateSession(
 				if (!owner && !actor.canManage) throw new CbpError('permission');
 				assertRoundToken(roundKey, round, input.turn);
 				if (input.operation === 'advance') {
-					if ((await readBettingStage(tx, roundKey)) >= MAX_BETTING_STAGES)
-						throw new CbpError('state');
+					if (Number(round.betting_finished)) throw new CbpError('state');
 					await advanceBettingStage(tx, roundKey, round, userId, requestId);
+				} else if (input.operation === 'finish') {
+					const players = await readParticipants(tx, roundKey);
+					const allMatched = players.every(
+						(player: Row) =>
+							Number(player.folded) ||
+							Number(player.all_in) ||
+							Number(player.committed_counter) === Number(round.counter)
+					);
+					if (!canFinishBetting(round.status, await readBettingStage(tx, roundKey), allMatched))
+						throw new CbpError('state');
+					await tx`UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1, turn_user_id=NULL
+						WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
+					await recordAction(
+						tx,
+						roundKey,
+						userId,
+						'FINISH',
+						Number(round.counter),
+						Number(round.counter),
+						0n,
+						null,
+						requestId
+					);
 				} else await processResult(tx, roundKey, round, userId, requestId, input, policy);
 				break;
 			case 'dashboard':
@@ -447,11 +471,7 @@ async function playTurn(
 		additional ? date : null,
 		requestId
 	);
-	if (
-		!nextPlayer &&
-		eligible.filter((player) => !Number(player.all_in)).length >= 2 &&
-		(await readBettingStage(tx, key)) < MAX_BETTING_STAGES
-	) {
+	if (!nextPlayer && eligible.filter((player) => !Number(player.all_in)).length >= 2) {
 		await advanceBettingStage(
 			tx,
 			key,
