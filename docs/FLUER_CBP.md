@@ -54,7 +54,8 @@ All-in is a short or exact Call. It commits the available wallet balance or rema
 allowance, whichever is lower, when that amount is positive and no greater than the call due.
 The player remains eligible for the shared pot and has no further betting turns. Only Up and Jump raise the counter. The same shared pot serves all winners, including players who went all-in.
 
-The host or a server manager selects one or more non-folded winners and settles immediately.
+If only one player has not folded, the round settles automatically in that player’s favor.
+Otherwise, the host or a server manager selects one or more non-folded winners and settles immediately.
 Settlement consumes escrow, burns the 5% fee, and splits the
 remaining amount evenly. Leftover units go to winners in ascending Discord user ID order.
 Cancelling an unsettled round returns all commitments, including folded commitments, and restores

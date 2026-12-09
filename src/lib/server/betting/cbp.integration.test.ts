@@ -291,11 +291,9 @@ integration(
 			setSystemTime(new Date('2026-12-01T15:00:01Z'));
 			expect(getKoreanAttendanceDate()).toBe('2026-12-02');
 			await run(a, first.sessionId, { operation: 'act', turn: '1:0', action: 'JUMP' });
-			await run(b, first.sessionId, { operation: 'act', turn: '1:1', action: 'FOLD' });
-			expect(await readRound(db, key)).toMatchObject({ status: 'BETTING_CLOSED' });
 			const secondDayWager = await readDailyWager(db, guildId, a.userId);
 			expect(secondDayWager === 225_000n || secondDayWager === 450_000n).toBe(true);
-			await run(a, first.sessionId, { operation: 'cancel', turn: '1:2' });
+			await run(a, first.sessionId, { operation: 'cancel', turn: '1:1' });
 			expect(await readDailyWager(db, guildId, a.userId)).toBe(0n);
 			expect(await readDailyWager(db, guildId, a.userId, '2026-12-01')).toBe(450_000n);
 			expect(await readDailyWager(db, guildId, b.userId, '2026-12-01')).toBe(450_000n);
@@ -496,8 +494,7 @@ integration(
 			'stale'
 		);
 
-		await move(c, { operation: 'act', action: 'FOLD', turn: '2:0' });
-		await move(a, { operation: 'cancel', turn: '2:1' });
+		await move(a, { operation: 'cancel', turn: '2:0' });
 		current = await view();
 		expect(current.round?.status).toBe('CANCELLED');
 		expect(current.upcoming).toMatchObject({ sequence: 3, reusesCondition: true });
@@ -539,8 +536,17 @@ integration(
 			reusesCondition: false,
 			condition: { baseAmount: '80', multiplier: '2', maxCounter: 5 }
 		});
-		await move(a, { operation: 'act', action: 'FOLD', turn: '3:0' });
-		await move(a, { operation: 'result', winners: [b.userId], turn: '3:1' });
+		const fold: Mutation = { operation: 'act', action: 'FOLD', turn: '3:0' };
+		const foldRequest = crypto.randomUUID();
+		const folds = await Promise.all([
+			run(a, sessionId, fold, foldRequest),
+			run(a, sessionId, fold, foldRequest)
+		]);
+		expect(folds.sort()).toEqual([false, true]);
+		current = await view();
+		expect(current.round).toMatchObject({ status: 'SETTLED', pot: '0', fee: '25' });
+		expect(current.participants.find((p) => p.userId === b.userId)?.payout).toBe('475');
+		expect(await readDailyWager(db, guildId, a.userId)).toBe(550n);
 		await move(a, { operation: 'leave', sequence: 3 });
 		await optIn(3, [c]);
 		await move(a, await startInput([b, c]));

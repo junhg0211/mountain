@@ -476,6 +476,22 @@ async function playTurn(
 		additional ? date : null,
 		requestId
 	);
+	if (eligible.length === 1) {
+		await processResult(
+			tx,
+			key,
+			{ ...round, status: 'BETTING_CLOSED', counter: nextCounter, pot: String(pot) },
+			userId,
+			requestId,
+			{
+				operation: 'result',
+				turn: roundToken(sequence, revision),
+				winners: [String(eligible[0].user_id)]
+			},
+			policy
+		);
+		return;
+	}
 	if (!nextPlayer && eligible.filter((player) => !Number(player.all_in)).length >= 2) {
 		await advanceBettingStage(
 			tx,
