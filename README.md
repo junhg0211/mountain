@@ -92,6 +92,9 @@ manually from **Actions → Deploy to EC2 → Run workflow**. It connects to EC2
 and types `launch` into the same pane. The `launch` command must already be available in that
 interactive tmux shell and must update, build, and start Mountain with `bun run start`.
 
+`bun run build` uses Bun's small heap and defaults to one Rayon worker to fit the production
+instance's memory. Set `RAYON_NUM_THREADS` to use more workers on a machine with more memory.
+
 Create a GitHub `production` environment and add these environment secrets:
 
 - `DEPLOY_HOST`: EC2 hostname or IP address.

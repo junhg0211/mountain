@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bunx --bun vite dev",
-    "build": "bunx --bun vite build",
+    "build": "RAYON_NUM_THREADS=${RAYON_NUM_THREADS:-1} bun --smol ./node_modules/vite/bin/vite.js build",
     "preview": "bunx vite preview",
     "start": "bun ./server.ts",
     "prepare": "svelte-kit sync || echo ''",
