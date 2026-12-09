@@ -16,6 +16,7 @@ import {
 	actionCost,
 	bettingFee,
 	canAdvanceBettingStage,
+	MAX_BETTING_STAGES,
 	splitPot,
 	type BettingAction
 } from './protocol';
@@ -27,6 +28,7 @@ import {
 	MAX_PLAYERS,
 	MAX_QUEUE_ENTRIES,
 	nextRoundCondition,
+	readBettingStage,
 	readCondition,
 	readDailyWager,
 	readLobby,
@@ -53,6 +55,7 @@ export type Mutation =
 	| { operation: 'act'; turn: string; action: BettingAction }
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
+	| { operation: 'end'; version: number }
 	| { operation: 'settle' | 'cancel'; turn: string }
 	| {
 			operation: 'queue-add' | 'queue-edit';
@@ -152,6 +155,7 @@ export async function mutateSession(
 		const key = { guildId, sessionId };
 		const [session] = await readSession(tx, key, true);
 		if (!session) throw new CbpError('not-found');
+		if (session.ended_at) throw new CbpError('state');
 		const sequence = Number(session.round_sequence);
 		const roundKey = { ...key, sequence };
 		const round = await readRound(tx, roundKey);
@@ -186,6 +190,14 @@ export async function mutateSession(
 				if (Number(session.version) !== input.version) throw new CbpError('stale');
 				await changeQueue(tx, key, active ? String(round?.queue_id) : '', policy, input);
 				break;
+			case 'end':
+				if (!owner && !actor.canManage) throw new CbpError('permission');
+				if (Number(session.version) !== input.version) throw new CbpError('stale');
+				if (active) throw new CbpError('state');
+				await tx`UPDATE cbp_sessions SET ended_at=CURRENT_TIMESTAMP WHERE guild_id=${guildId} AND id=${sessionId}`;
+				await tx`DELETE FROM cbp_lobby WHERE guild_id=${guildId} AND session_id=${sessionId}`;
+				await tx`DELETE FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${sessionId}`;
+				break;
 			case 'start':
 				if (!owner && !actor.canManage) throw new CbpError('permission');
 				if (Number(session.version) !== input.version) throw new CbpError('stale');
@@ -211,9 +223,11 @@ export async function mutateSession(
 			case 'cancel':
 				if (!owner && !actor.canManage) throw new CbpError('permission');
 				assertRoundToken(roundKey, round, input.turn);
-				if (input.operation === 'advance')
+				if (input.operation === 'advance') {
+					if ((await readBettingStage(tx, roundKey)) >= MAX_BETTING_STAGES)
+						throw new CbpError('state');
 					await advanceBettingStage(tx, roundKey, round, userId, requestId);
-				else await processResult(tx, roundKey, round, userId, requestId, input, policy);
+				} else await processResult(tx, roundKey, round, userId, requestId, input, policy);
 				break;
 			case 'dashboard':
 				if (!owner && !actor.canManage) throw new CbpError('permission');
@@ -402,6 +416,7 @@ async function playTurn(
 			if (!Number(other.folded) && !Number(other.all_in)) other.pending_action = 1;
 	}
 	player.folded = Number(folded);
+	player.all_in = Number(allIn);
 	player.pending_action = 0;
 	await tx`
 		UPDATE cbp_participants SET folded=${folded}, all_in=${allIn}, pending_action=FALSE, last_action=${action},
@@ -432,6 +447,19 @@ async function playTurn(
 		additional ? date : null,
 		requestId
 	);
+	if (
+		!nextPlayer &&
+		eligible.filter((player) => !Number(player.all_in)).length >= 2 &&
+		(await readBettingStage(tx, key)) < MAX_BETTING_STAGES
+	) {
+		await advanceBettingStage(
+			tx,
+			key,
+			{ status: 'BETTING_CLOSED', counter: nextCounter },
+			userId,
+			requestId
+		);
+	}
 }
 
 async function advanceBettingStage(

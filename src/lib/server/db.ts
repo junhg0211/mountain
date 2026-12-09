@@ -782,6 +782,9 @@ async function initializeDatabase(): Promise<SQL> {
 		if (!guards.length) await connection.unsafe(LOTTERY_ACCOUNT_GUARD);
 		for (const statement of REPAIRS) await connection.unsafe(statement);
 		for (const statement of CBP_TABLES) await connection.unsafe(statement);
+		await connection.unsafe(
+			'ALTER TABLE cbp_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP NULL'
+		);
 		await repairItemUseForeignKey(connection, databaseName);
 		await repairExchangeRateHistoryTrigger(connection, databaseName);
 		return connection;

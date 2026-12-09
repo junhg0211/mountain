@@ -31,6 +31,16 @@ export function dashboardLink(guildId: string, sessionId: string) {
 
 export function personalButtons(view: SessionView, language: Language, host: boolean) {
 	const round = view.round;
+	if (host && !view.active && !view.ended) {
+		return [
+			new ActionRowBuilder<ButtonBuilder>().addComponents(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Danger)
+					.setCustomId(`cbp:end:${view.id}:${view.version}`)
+					.setLabel(localized(language, 'End game', '게임 종료', 'ゲーム終了'))
+			)
+		];
+	}
 	if (round?.canAdvance && host) {
 		return [
 			new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -112,7 +122,8 @@ export function publicDashboard(guildId: string, view: SessionView, language: La
 				`${t('5% escrow burn', '판돈 5% 소각', '掛け金5%焼却')} ${round.fee} ƒ · ${t('Remainders go in ascending user ID order.', '나머지는 사용자 ID 오름차순으로 배분합니다.', '端数はユーザーIDの昇順で配分します。')}`
 			);
 	}
-	if (!view.active)
+	if (view.ended) lines.push(t('Game ended', '게임 종료', 'ゲーム終了'));
+	else if (!view.active)
 		lines.push(
 			`${t('Waiting for round', '참가 대기', '参加待ち')} #${view.sequence + 1} · ${view.lobby.length}`
 		);

@@ -818,6 +818,7 @@ CREATE TABLE IF NOT EXISTS cbp_sessions (
         channel_id VARCHAR(20),
         dashboard_message_id VARCHAR(20),
         dashboard_locale VARCHAR(8),
+        ended_at TIMESTAMP NULL,
         round_sequence INT UNSIGNED NOT NULL DEFAULT 0,
         version INT UNSIGNED NOT NULL DEFAULT 0,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

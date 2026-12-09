@@ -87,7 +87,9 @@
 
 	<div class="board-columns">
 		<div class="board-main">
-			{#if !view.active}
+			{#if view.ended}
+				<p class="notice">종료된 게임입니다.</p>
+			{:else if !view.active}
 				<section class="panel lobby-panel">
 					<header class="section-heading panel-heading">
 						<h2>{view.sequence + 1}번째 판</h2>
@@ -135,6 +137,13 @@
 						</form>
 					</div>
 				</section>
+			{/if}
+
+			{#if host && !view.active && !view.ended}
+				<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
+					{@render fields('end')}
+					<button class="button-danger" disabled={pending}>게임 종료</button>
+				</form>
 			{/if}
 
 			{#if round}
@@ -476,7 +485,7 @@
 										<dd><FluerAmount value={entry.maximum} /></dd>
 									</div>
 								</dl>
-								{#if owner}
+								{#if owner && !view.ended}
 									<details class="queue-editor">
 										<summary>조건 편집</summary>
 										<form method="POST" action={moveUrl} use:enhance={submit} class="queue-form">
@@ -518,7 +527,7 @@
 						{/each}
 					</ol>
 				{/if}
-				{#if owner}
+				{#if owner && !view.ended}
 					<details class="queue-add">
 						<summary>조건 추가</summary>
 						<form method="POST" action={moveUrl} use:enhance={submit} class="queue-form">

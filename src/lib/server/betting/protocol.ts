@@ -21,6 +21,8 @@ export function actionCost(
 	};
 }
 
+export const MAX_BETTING_STAGES = 4;
+
 export function canAdvanceBettingStage(status: unknown, availablePlayers: number) {
 	return status === 'BETTING_CLOSED' && availablePlayers >= 2;
 }

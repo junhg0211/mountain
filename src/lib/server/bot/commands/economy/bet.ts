@@ -496,9 +496,10 @@ async function readMutation(
 export async function handleCbpButton(interaction: ButtonInteraction) {
 	const [prefix, operation, sessionId, sequence, revision, rawAction] =
 		interaction.customId.split(':');
-	if (prefix !== 'cbp' || !['panel', 'queue', 'act', 'advance'].includes(operation)) return false;
+	if (prefix !== 'cbp' || !['panel', 'queue', 'act', 'advance', 'end'].includes(operation))
+		return false;
 	const language = getLanguage(interaction.locale);
-	const editPanel = operation === 'act' || operation === 'advance';
+	const editPanel = ['act', 'advance', 'end'].includes(operation);
 	if (editPanel) await interaction.deferUpdate();
 	else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 	try {
@@ -512,6 +513,11 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 				operation: 'act',
 				action,
 				turn: `${sequence}:${revision}`
+			});
+		} else if (operation === 'end') {
+			await applyMutation(actor, sessionId, interaction.id, {
+				operation,
+				version: Number(sequence)
 			});
 		} else if (operation === 'advance') {
 			await applyMutation(actor, sessionId, interaction.id, {

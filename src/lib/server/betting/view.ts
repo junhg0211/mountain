@@ -5,7 +5,7 @@ import { ensurePolicy, readPolicy, readWallet } from '../economy/fluer/wallet';
 import { MAX_FLUER } from '../economy/fluer/units';
 import { purchasePrice } from '../economy/fluer/purchase';
 import { targetAmount } from './calculator';
-import { ACTIONS, actionCost, canAdvanceBettingStage } from './protocol';
+import { ACTIONS, actionCost, canAdvanceBettingStage, MAX_BETTING_STAGES } from './protocol';
 import { roundToken } from './service';
 import {
 	assertCbpAvailable,
@@ -81,7 +81,7 @@ export async function listSessions(guildId: string) {
 		LEFT JOIN cbp_rounds r ON r.guild_id=s.guild_id AND r.session_id=s.id AND r.sequence=s.round_sequence
 		LEFT JOIN cbp_queue q ON q.guild_id=s.guild_id AND q.session_id=s.id
 			AND q.position=(SELECT MIN(position) FROM cbp_queue x WHERE x.guild_id=s.guild_id AND x.session_id=s.id)
-		WHERE s.guild_id=${guildId} ORDER BY s.created_at DESC, s.id LIMIT 100
+		WHERE s.guild_id=${guildId} AND s.ended_at IS NULL ORDER BY s.created_at DESC, s.id LIMIT 100
 	`;
 	const names = getGuildDisplayNames(
 		guildId,
@@ -128,13 +128,14 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			};
 		});
 		const next = nextRoundCondition(waitingEntries[0], dbRound);
-		const upcoming = next
-			? {
-					sequence: sequence + 1,
-					condition: next.condition,
-					reusesCondition: next.queueId === null
-				}
-			: null;
+		const upcoming =
+			next && !session.ended_at
+				? {
+						sequence: sequence + 1,
+						condition: next.condition,
+						reusesCondition: next.queueId === null
+					}
+				: null;
 		const pastRounds = (sequence > 1 ? ((await readPastRounds(tx, roundKey)) as Row[]) : []).map(
 			(row) => ({
 				sequence: Number(row.sequence),
@@ -180,14 +181,17 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			amount: String(row.amount),
 			createdAt: new Date(row.created_at as Date | string).toISOString()
 		}));
+		const stage = dbRound ? await readBettingStage(tx, roundKey) : 1;
 		const round = dbRound
 			? {
 					sequence,
-					stage: await readBettingStage(tx, roundKey),
-					canAdvance: canAdvanceBettingStage(
-						dbRound.status,
-						participants.filter((player) => !player.folded && !player.allIn).length
-					),
+					stage,
+					canAdvance:
+						stage < MAX_BETTING_STAGES &&
+						canAdvanceBettingStage(
+							dbRound.status,
+							participants.filter((player) => !player.folded && !player.allIn).length
+						),
 					status: dbRound.status as RoundStatus,
 					counter: Number(dbRound.counter),
 					pot: String(dbRound.pot),
@@ -231,6 +235,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			version: Number(session.version),
 			sequence,
 			active,
+			ended: Boolean(session.ended_at),
 			round,
 			upcoming,
 			pastRounds,
