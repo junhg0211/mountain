@@ -1,23 +1,34 @@
-import { error, redirect, type Cookies } from '@sveltejs/kit';
+import { error, redirect, type Cookies, type RequestEvent } from '@sveltejs/kit';
 import { getSessionUser } from '../auth';
 import { getDB } from '../db';
+import { isDiscordGuildUnavailable } from '../discord/guild-lookups';
 import { selectGuildContext } from '../guild-context';
 import { verifiedActor } from './interface';
 import { CbpError } from './storage';
 
-export async function webActor(cookies: Cookies, guildId: string) {
+export async function webActor(
+	cookies: Cookies,
+	guildId: string,
+	{ allowCached = false, management = false } = {}
+) {
 	const user = await getSessionUser(cookies);
 	if (!user) redirect(303, '/login');
 	const db = await getDB();
 	const rows = await db`SELECT 1 FROM user_guilds WHERE guild_id=${guildId} AND user_id=${user.id}`;
 	if (!rows.length) error(403, '서버 접근 권한이 없습니다.');
 	try {
-		return await verifiedActor(guildId, user.id);
+		return await verifiedActor(guildId, user.id, { allowCached, management });
 	} catch (cause) {
 		if (cause instanceof CbpError && cause.code === 'membership')
 			error(403, '서버 접근 권한이 없습니다.');
 		throw cause;
 	}
+}
+
+export function bettingUnavailable(cause: unknown, setHeaders: RequestEvent['setHeaders']) {
+	if (!isDiscordGuildUnavailable(cause)) return null;
+	setHeaders({ 'retry-after': String(cause.retryAfter), 'cache-control': 'private, no-store' });
+	return 'Discord 서버 멤버십을 확인하는 중입니다. 잠시 후 다시 시도해 주세요.';
 }
 
 export async function selectWebGuild(cookies: Cookies, requested: string | null) {

@@ -82,7 +82,8 @@ void startBot().catch((error) => console.error('Discord bot startup failed:', er
 server.on('upgrade', (request, socket, head) => {
 	const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
 	if (url.pathname !== '/ws/betting' && url.pathname !== '/ws/basecamp') return socket.destroy();
-	const context = consumeRealtimeTicket(url.searchParams.get('ticket') || '');
+	const purpose = url.pathname === '/ws/betting' ? 'betting' : 'basecamp';
+	const context = consumeRealtimeTicket(url.searchParams.get('ticket') || '', purpose);
 	if (!context) return socket.destroy();
 	if (url.pathname === '/ws/basecamp') {
 		sockets.handleUpgrade(request, socket, head, (websocket) => {
@@ -94,20 +95,11 @@ server.on('upgrade', (request, socket, head) => {
 		return;
 	}
 	sockets.handleUpgrade(request, socket, head, (websocket) => {
-		void attachBettingSocket(websocket, context).catch((error) => {
-			console.error('Betting socket initialization failed:', error);
-			websocket.close(1011, 'Betting initialization failed');
-		});
+		attachBettingSocket(websocket, context.guildId);
 	});
 });
 
-async function attachBettingSocket(
-	websocket: WebSocket,
-	{ guildId, userId }: { guildId: string; userId: string }
-) {
-	const member = await getGuildMember(guildId, userId);
-	if (!member || member.user.bot) return websocket.close(1008, 'Guild membership required');
-	if (websocket.readyState !== WebSocket.OPEN) return;
+function attachBettingSocket(websocket: WebSocket, guildId: string) {
 	const clients = guildSockets.get(guildId) || new Set<WebSocket>();
 	clients.add(websocket);
 	guildSockets.set(guildId, clients);

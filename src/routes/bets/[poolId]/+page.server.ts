@@ -1,3 +1,4 @@
+import { isDiscordGuildUnavailable } from '$lib/server/discord/guild-lookups';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { applyMutation, startInput } from '$lib/server/betting/interface';
 import { errorMessage } from '$lib/server/betting/messages';
@@ -5,18 +6,26 @@ import { ACTIONS, type BettingAction } from '$lib/server/betting/protocol';
 import type { Actor, Mutation } from '$lib/server/betting/service';
 import { CbpError } from '$lib/server/betting/storage';
 import { sessionView } from '$lib/server/betting/view';
-import { formInteger, formText, selectWebGuild, webActor } from '$lib/server/betting/web';
+import {
+	bettingUnavailable,
+	formInteger,
+	formText,
+	selectWebGuild,
+	webActor
+} from '$lib/server/betting/web';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, params, url, depends }) => {
+export const load: PageServerLoad = async ({ cookies, params, url, depends, setHeaders }) => {
 	depends('cbp:live');
 	const { guildId } = await selectWebGuild(cookies, url.searchParams.get('guild'));
 	if (!guildId) redirect(303, '/bets');
-	const actor = await webActor(cookies, guildId);
 	try {
+		const actor = await webActor(cookies, guildId, { allowCached: true, management: true });
 		const view = await sessionView({ guildId, sessionId: params.poolId }, actor.userId);
 		return { guildId, view, canManage: actor.canManage, requestId: crypto.randomUUID() };
 	} catch (cause) {
+		const message = bettingUnavailable(cause, setHeaders);
+		if (message) error(503, message);
 		if (cause instanceof CbpError && cause.code === 'not-found')
 			error(404, '게임을 찾을 수 없습니다.');
 		if (cause instanceof CbpError && cause.code === 'maintenance')
@@ -28,13 +37,16 @@ export const load: PageServerLoad = async ({ cookies, params, url, depends }) =>
 export const actions: Actions = {
 	move: async ({ cookies, params, request }) => {
 		const form = await request.formData();
-		const actor = await webActor(cookies, formText(form, 'guildId'));
 		try {
+			const operation = formText(form, 'operation');
+			const management = ['start', 'result', 'settle', 'cancel'].includes(operation);
+			const actor = await webActor(cookies, formText(form, 'guildId'), { management });
 			const mutation = await readMutation(form, actor, params.poolId);
 			await applyMutation(actor, params.poolId, formText(form, 'requestId'), mutation);
 			return { ok: true };
 		} catch (error) {
 			const message = errorMessage(error, 'ko');
+			if (message && isDiscordGuildUnavailable(error)) return fail(503, { message });
 			if (message)
 				return fail(error instanceof CbpError && error.code === 'stale' ? 409 : 400, { message });
 			throw error;

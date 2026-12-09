@@ -81,7 +81,7 @@ export async function listSessions(guildId: string) {
 			AND q.position=(SELECT MIN(position) FROM cbp_queue x WHERE x.guild_id=s.guild_id AND x.session_id=s.id)
 		WHERE s.guild_id=${guildId} ORDER BY s.created_at DESC, s.id LIMIT 100
 	`;
-	const names = await getGuildDisplayNames(
+	const names = getGuildDisplayNames(
 		guildId,
 		rows.map((row: Row) => String(row.owner_id))
 	);
@@ -237,7 +237,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		};
 	});
 
-	const names = await getGuildDisplayNames(guildId, [
+	const names = getGuildDisplayNames(guildId, [
 		view.ownerId,
 		...view.lobby.map((member) => member.userId),
 		...view.participants.map((member) => member.userId),

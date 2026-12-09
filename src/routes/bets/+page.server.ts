@@ -1,21 +1,26 @@
+import { isDiscordGuildUnavailable } from '$lib/server/discord/guild-lookups';
 import { transferFluer } from '$lib/server/economy/fluer/transfer';
 import { verifiedRecipient } from '$lib/server/betting/interface';
-import { fail, redirect } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { createSession } from '$lib/server/betting/service';
 import { listSessions, fluerOverview } from '$lib/server/betting/view';
 import { CbpError } from '$lib/server/betting/storage';
 import { errorMessage } from '$lib/server/betting/messages';
-import { formText, selectWebGuild, webActor } from '$lib/server/betting/web';
+import { bettingUnavailable, formText, selectWebGuild, webActor } from '$lib/server/betting/web';
 import { confirmFluerPurchase, createFluerQuote } from '$lib/server/economy/fluer/purchase';
 import { publishBettingUpdate } from '$lib/server/realtime';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ cookies, url, depends }) => {
+export const load: PageServerLoad = async ({ cookies, url, depends, setHeaders }) => {
 	depends('cbp:live');
 	const { guildId, guilds } = await selectWebGuild(cookies, url.searchParams.get('guild'));
 	if (!guildId)
 		return { guildId, guilds, sessions: [], personal: null, maintenance: false, requestId: '' };
-	const actor = await webActor(cookies, guildId);
+	const actor = await webActor(cookies, guildId, { allowCached: true }).catch((cause) => {
+		const message = bettingUnavailable(cause, setHeaders);
+		if (message) error(503, message);
+		throw cause;
+	});
 	const personal = await fluerOverview(guildId, actor.userId);
 	try {
 		return {
@@ -44,13 +49,13 @@ export const actions: Actions = {
 	create: async ({ cookies, request }) => {
 		const form = await request.formData();
 		const guildId = formText(form, 'guildId');
-		const actor = await webActor(cookies, guildId);
 		let id: string;
 		try {
+			const actor = await webActor(cookies, guildId);
 			id = await createSession(actor, formText(form, 'title'), formText(form, 'requestId'));
 		} catch (error) {
 			const message = errorMessage(error, 'ko');
-			if (message) return fail(400, { message });
+			if (message) return fail(isDiscordGuildUnavailable(error) ? 503 : 400, { message });
 			throw error;
 		}
 		publishBettingUpdate(guildId, id);
@@ -58,19 +63,19 @@ export const actions: Actions = {
 	},
 	quote: async ({ cookies, request }) => {
 		const form = await request.formData();
-		const { guildId, userId } = await webActor(cookies, formText(form, 'guildId'));
 		try {
+			const { guildId, userId } = await webActor(cookies, formText(form, 'guildId'));
 			return { quote: await createFluerQuote(guildId, userId) };
 		} catch (error) {
 			const message = errorMessage(error, 'ko');
-			if (message) return fail(400, { message });
+			if (message) return fail(isDiscordGuildUnavailable(error) ? 503 : 400, { message });
 			throw error;
 		}
 	},
 	transfer: async ({ cookies, request }) => {
 		const form = await request.formData();
-		const { guildId, userId } = await webActor(cookies, formText(form, 'guildId'));
 		try {
+			const { guildId, userId } = await webActor(cookies, formText(form, 'guildId'));
 			const recipient = formText(form, 'recipient');
 			await verifiedRecipient(guildId, recipient);
 			const amount = await transferFluer(
@@ -83,19 +88,19 @@ export const actions: Actions = {
 			return { message: `${amount} ƒ 송금 완료` };
 		} catch (error) {
 			const message = errorMessage(error, 'ko');
-			if (message) return fail(400, { message });
+			if (message) return fail(isDiscordGuildUnavailable(error) ? 503 : 400, { message });
 			throw error;
 		}
 	},
 	purchase: async ({ cookies, request }) => {
 		const form = await request.formData();
-		const { guildId, userId } = await webActor(cookies, formText(form, 'guildId'));
 		try {
+			const { guildId, userId } = await webActor(cookies, formText(form, 'guildId'));
 			const receipt = await confirmFluerPurchase(guildId, userId, formText(form, 'quoteId'));
 			return { message: `${receipt.price} TOKUN 소각 · ${receipt.quantity} ƒ 지급` };
 		} catch (error) {
 			const message = errorMessage(error, 'ko');
-			if (message) return fail(400, { message });
+			if (message) return fail(isDiscordGuildUnavailable(error) ? 503 : 400, { message });
 			throw error;
 		}
 	}

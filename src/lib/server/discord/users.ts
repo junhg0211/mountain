@@ -1,6 +1,12 @@
 import type { RESTGetAPIGuildResult } from 'discord.js';
+import {
+	cachedGuildResource,
+	isDiscordGuildUnavailable,
+	lookupGuildResource
+} from './guild-lookups';
 
 const API_BASE_URL = 'https://discord.com/api/v10';
+const DISPLAY_NAME_CACHE_MS = 5 * 60_000;
 
 export interface DiscordUser {
 	id: string;
@@ -56,12 +62,7 @@ export interface DiscordRole {
 	managed: boolean;
 }
 
-interface DisplayNameCacheEntry {
-	name: string | null;
-	expiresAt: number;
-}
-
-const displayNameCache = new Map<string, DisplayNameCacheEntry>();
+const displayNameLookups = new Set<string>();
 
 export async function getMe(token: string): Promise<DiscordUser> {
 	if (!token) throw new Error('Discord access token is missing.');
@@ -123,23 +124,23 @@ export async function searchGuildMembers(guildId: string, query: string) {
 	return (await response.json()) as DiscordGuildMember[];
 }
 
-export async function getGuildMember(guildId: string, userId: string) {
-	const response = await fetch(`${API_BASE_URL}/guilds/${guildId}/members/${userId}`, {
-		headers: { Authorization: botAuthorization() }
-	});
-	if (response.status === 404) return null;
-	if (!response.ok) throw new Error(`Discord member request failed (${response.status}).`);
-	return (await response.json()) as DiscordGuildMember;
+function guildMemberUrl(guildId: string, userId: string) {
+	return `${API_BASE_URL}/guilds/${guildId}/members/${userId}`;
 }
 
-export async function getLiveGuildMembership(guildId: string, userId: string) {
-	const member = await getGuildMember(guildId, userId);
-	if (!member) return null;
-	const response = await fetch(`${API_BASE_URL}/guilds/${guildId}`, {
-		headers: { Authorization: botAuthorization() }
-	});
-	if (!response.ok) throw new Error(`Discord guild request failed (${response.status}).`);
-	const guild = (await response.json()) as Pick<RESTGetAPIGuildResult, 'owner_id' | 'roles'>;
+export async function getGuildMember(guildId: string, userId: string, allowCached = false) {
+	return lookupGuildResource<DiscordGuildMember>(
+		guildMemberUrl(guildId, userId), botAuthorization(), `members:${guildId}`, allowCached
+	);
+}
+
+export async function getGuildMemberPermissions(
+	guildId: string, userId: string, member: DiscordGuildMember, allowCached = false
+) {
+	const guild = await lookupGuildResource<Pick<RESTGetAPIGuildResult, 'owner_id' | 'roles'>>(
+		`${API_BASE_URL}/guilds/${guildId}`, botAuthorization(), `guild:${guildId}`, allowCached
+	);
+	if (!guild) return null;
 	const roleIds = new Set(member.roles);
 	roleIds.add(guildId); // The @everyone role uses the guild ID.
 	let permissions = 0n;
@@ -147,6 +148,11 @@ export async function getLiveGuildMembership(guildId: string, userId: string) {
 		if (roleIds.has(role.id)) permissions |= BigInt(role.permissions);
 	}
 	return { isOwner: guild.owner_id === userId, isBot: Boolean(member.user.bot), permissions: permissions.toString() };
+}
+
+export async function getLiveGuildMembership(guildId: string, userId: string) {
+	const member = await getGuildMember(guildId, userId);
+	return member ? getGuildMemberPermissions(guildId, userId, member) : null;
 }
 
 export async function getGuildRoles(guildId: string): Promise<DiscordRole[]> {
@@ -172,27 +178,30 @@ export async function removeGuildMemberRole(guildId: string, userId: string, rol
 		throw new Error(`Discord role removal failed (${response.status}).`);
 }
 
-export async function getGuildDisplayNames(guildId: string, userIds: Iterable<string>) {
+export function getGuildDisplayNames(guildId: string, userIds: Iterable<string>) {
 	const names = new Map<string, string>();
-	const uniqueUserIds = [...new Set(userIds)];
-	await Promise.all(
-		uniqueUserIds.map(async (userId) => {
-			const key = `${guildId}:${userId}`;
-			const cached = displayNameCache.get(key);
-			if (cached && cached.expiresAt > Date.now()) {
-				if (cached.name) names.set(userId, cached.name);
-				return;
-			}
+	const missing: string[] = [];
+	for (const userId of new Set(userIds)) {
+		const member = cachedGuildResource<DiscordGuildMember | null>(
+			guildMemberUrl(guildId, userId), DISPLAY_NAME_CACHE_MS
+		);
+		if (member) names.set(userId, member.nick || member.user.global_name || member.user.username);
+		else if (member === undefined && missing.length < 4) missing.push(userId);
+	}
+	// Nicknames are optional. Fill a small batch in the background while rendering stored names.
+	if (process.env.BOT_TOKEN && missing.length && !displayNameLookups.has(guildId)) {
+		displayNameLookups.add(guildId);
+		void (async () => {
 			try {
-				const member = await getGuildMember(guildId, userId);
-				const name = member ? member.nick || member.user.global_name || member.user.username : null;
-				displayNameCache.set(key, { name, expiresAt: Date.now() + 30_000 });
-				if (name) names.set(userId, name);
+				for (const userId of missing) await getGuildMember(guildId, userId, true);
 			} catch (error) {
-				console.error(`Discord display name lookup failed for ${guildId}/${userId}:`, error);
+				if (!(isDiscordGuildUnavailable(error)))
+					console.error('Discord display name lookup failed:', error);
+			} finally {
+				displayNameLookups.delete(guildId);
 			}
-		})
-	);
+		})();
+	}
 	return names;
 }
 

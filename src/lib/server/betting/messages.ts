@@ -1,4 +1,5 @@
 import type { SupportedLanguage } from '../bot/i18n';
+import { isDiscordGuildUnavailable } from '../discord/guild-lookups';
 import { InsufficientBalanceError } from '../db/accounts';
 import { FluerTransferError } from '../economy/fluer/transfer';
 import { FluerError } from '../economy/fluer/wallet';
@@ -11,6 +12,12 @@ export function localized(language: Language, en: string, ko: string, ja: string
 
 export function errorMessage(error: unknown, language: Language): string | null {
 	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
+	if (isDiscordGuildUnavailable(error))
+		return t(
+			'Discord membership verification is temporarily unavailable. Try again shortly.',
+			'Discord 서버 멤버십을 확인하는 중입니다. 잠시 후 다시 시도해 주세요.',
+			'Discordのサーバーメンバー確認が一時的にできません。しばらくしてから再試行してください。'
+		);
 	if (error instanceof InsufficientBalanceError)
 		return t('Insufficient TOKUN.', 'TOKUN 잔액이 부족합니다.', 'TOKUNの残高が不足しています。');
 	if (error instanceof FluerTransferError)

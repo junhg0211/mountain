@@ -1,4 +1,5 @@
-import { getGuildMember, getLiveGuildMembership } from '../discord/users';
+import { getGuildMember, getGuildMemberPermissions } from '../discord/users';
+import { isDiscordGuildUnavailable } from '../discord/guild-lookups';
 import { ensureUser } from '../db/users';
 import { canManageGuild } from '../db/user-guilds';
 import { getDB } from '../db';
@@ -7,11 +8,26 @@ import { CbpError, readLobby } from './storage';
 import { mutateSession, type Actor, type Mutation } from './service';
 import { refreshDiscordDashboard } from './discord-dashboard';
 
-export async function verifiedActor(guildId: string, userId: string): Promise<Actor> {
+export async function verifiedActor(
+	guildId: string,
+	userId: string,
+	{ allowCached = false, management = true } = {}
+): Promise<Actor> {
 	if (!/^\d{17,20}$/.test(guildId)) throw new CbpError('membership');
-	const live = await getLiveGuildMembership(guildId, userId);
-	if (!live || live.isBot) throw new CbpError('membership');
-	return { guildId, userId, canManage: live.isOwner || canManageGuild(live.permissions) };
+	const member = await getGuildMember(guildId, userId, allowCached);
+	if (!member || member.user.bot) throw new CbpError('membership');
+	let canManage = false;
+	if (management) {
+		try {
+			const live = await getGuildMemberPermissions(guildId, userId, member, allowCached);
+			if (!live) throw new CbpError('membership');
+			canManage = live.isOwner || canManageGuild(live.permissions);
+		} catch (error) {
+			// A verified member can read the game while management controls are unavailable.
+			if (!allowCached || !isDiscordGuildUnavailable(error)) throw error;
+		}
+	}
+	return { guildId, userId, canManage };
 }
 
 export async function verifiedRecipient(guildId: string, userId: string) {
