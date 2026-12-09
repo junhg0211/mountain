@@ -44,7 +44,7 @@ Up and Jump raise by one and two counters and reopen action for the other player
 
 A hand advances automatically through betting stages when the remaining players match the
 current bet and at least two players can still act. The next stage starts with the next eligible
-player in turn order after the final action. Each stage keeps the counter, paid amounts,
+player in turn order after the previous stage’s opener. Each stage keeps the counter, paid amounts,
 and shared pot. The host can finish betting once active players have matched the current counter, then enter the winners. Once the hand is settled or
 cancelled, the host or a server manager can permanently close the game with **게임 종료**.
 

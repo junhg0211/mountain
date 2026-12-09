@@ -35,6 +35,7 @@ import {
 	readQueue,
 	readRound,
 	readSession,
+	readStageOpener,
 	recordAction,
 	recordWager,
 	type RoundKey,
@@ -475,8 +476,7 @@ async function playTurn(
 			key,
 			{ status: 'BETTING_CLOSED', counter: nextCounter },
 			userId,
-			requestId,
-			userId
+			requestId
 		);
 	}
 }
@@ -486,16 +486,16 @@ async function advanceBettingStage(
 	key: RoundKey,
 	round: Row,
 	userId: string,
-	requestId: string,
-	afterUserId?: string
+	requestId: string
 ) {
 	const { guildId, sessionId, sequence } = key;
 	const players = ((await readParticipants(tx, key)) as Row[]).filter(
 		(player) => !Number(player.folded) && !Number(player.all_in)
 	);
 	if (!canAdvanceBettingStage(round.status, players.length)) throw new CbpError('state');
+	const opener = await readStageOpener(tx, key);
 	const firstPlayer =
-		(afterUserId && players.find((player) => String(player.user_id) > afterUserId)) || players[0];
+		(opener && players.find((player) => String(player.user_id) > opener)) || players[0];
 
 	await tx`
 		UPDATE cbp_participants SET pending_action=TRUE, last_action=NULL, last_acted_revision=NULL

@@ -77,6 +77,21 @@ export async function readBettingStage(db: SQL, { guildId, sessionId, sequence }
 	return Number(row.advances) + 1;
 }
 
+export async function readStageOpener(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
+	const [openingAction] = await db`
+		SELECT user_id FROM cbp_actions
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+			AND id > (
+				SELECT MAX(id) FROM cbp_actions
+				WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+					AND action IN ('START', ${BETTING_STAGE_START})
+			)
+			AND action IN ('CALL', 'UP', 'JUMP', 'FOLD', 'ALL_IN')
+		ORDER BY id LIMIT 1
+	`;
+	return openingAction ? String(openingAction.user_id) : null;
+}
+
 export function readPastRounds(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
 	return db`
 		SELECT r.sequence, r.status, CAST(r.base_amount AS CHAR) AS base_amount, r.multiplier,

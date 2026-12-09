@@ -368,20 +368,21 @@ integration(
 		await act(b, 'UP');
 		await act(a, 'CALL');
 		for (let stage = 2; stage <= 6; stage++) {
+			const [first, second] = stage % 2 === 0 ? [b, a] : [a, b];
 			expect((await view()).round).toMatchObject({
 				stage,
 				status: 'BETTING',
 				pot: '280',
-				turnUserId: b.userId
+				turnUserId: first.userId
 			});
-			await act(b, 'CALL');
-			await act(a, 'CALL');
+			await act(first, 'CALL');
+			await act(second, 'CALL');
 		}
 		expect((await view()).round).toMatchObject({
 			stage: 7,
 			status: 'BETTING',
 			pot: '280',
-			turnUserId: b.userId
+			turnUserId: a.userId
 		});
 		await run(a, sessionId, { operation: 'finish', turn: (await view()).round!.token });
 		await run(a, sessionId, {
@@ -445,7 +446,7 @@ integration(
 		await move(a, { operation: 'act', action: 'JUMP', turn: '1:0' });
 		await move(b, { operation: 'act', action: 'CALL', turn: '1:1' });
 		for (let stage = 2; stage <= 6; stage++) {
-			for (const player of [a, b])
+			for (const player of stage % 2 === 0 ? [b, a] : [a, b])
 				await move(player, { operation: 'act', action: 'CALL', turn: (await view()).round!.token });
 		}
 		await move(a, { operation: 'finish', turn: (await view()).round!.token });
