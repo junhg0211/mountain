@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import Live from '$lib/components/CbpLive.svelte';
+	import TurnSound from '$lib/components/CbpTurnSound.svelte';
 	import FluerAmount from '$lib/components/FluerAmount.svelte';
 	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
@@ -92,6 +93,11 @@
 			<h1>{view.title}</h1>
 			<div class="game-byline">
 				<span>개설자 {view.ownerName}</span><span class="game-id">#{view.id}</span>
+				{#if !view.ended}
+					<TurnSound
+						turn={isMyTurn && round && remainingSeconds !== 0 ? `${view.id}:${round.token}` : null}
+					/>
+				{/if}
 			</div>
 		</div>
 	</header>
