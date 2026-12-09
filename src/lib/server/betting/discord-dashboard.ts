@@ -119,7 +119,10 @@ export function publicDashboard(guildId: string, view: SessionView, language: La
 			`**${statusLabel(round.status, language)}** · #${round.sequence} · ${t('Stage', '단계', '段階')} ${round.stage} · **N = ${round.counter}** · ${round.target} ƒ · ${t('Escrow', '판돈', '掛け金')} ${round.pot} ƒ`,
 			`Base ${round.condition.baseAmount} ƒ · Jump ×${round.condition.multiplier} · Up ×${round.condition.upMultiplier} · Max ${round.maximum} ƒ · \`${round.token}\``
 		);
-		if (round.turnUserId) lines.push(`${t('Turn', '차례', '手番')} <@${round.turnUserId}>`);
+		if (round.turnUserId)
+			lines.push(
+				`${t('Turn', '차례', '手番')} <@${round.turnUserId}>${round.turnDeadline === null ? '' : ` · <t:${Math.ceil(round.turnDeadline / 1000)}:R>`}`
+			);
 		lines.push(
 			view.participants
 				.map(

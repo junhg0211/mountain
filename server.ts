@@ -3,6 +3,7 @@ import { handler } from './build/handler.js';
 import { getClient, startBot } from './src/lib/server/bot/index.ts';
 import { consumeRealtimeTicket, registerRealtimePublisher } from './src/lib/server/realtime.ts';
 import { WebSocketServer, WebSocket } from 'ws';
+import { watchBettingTurns } from './src/lib/server/betting/turn-scheduler.ts';
 import { getDB } from './src/lib/server/db.ts';
 import { captureWorldEditSnapshot, getWorldPosition, getWorldProp, restoreWorldEditSnapshot, setWorldPosition, type WorldEditSnapshot } from './src/lib/server/db/world.ts';
 import {
@@ -1146,9 +1147,11 @@ registerRealtimePublisher((guildId, poolId) => {
 	}
 });
 
+const stopBettingTurns = watchBettingTurns();
 server.listen(port, host, () => console.log(`Mountain listening on http://${host}:${port}`));
 
 function closeRealtimeServer() {
+	stopBettingTurns();
 	registerRealtimePublisher(null);
 	for (const clients of guildSockets.values()) for (const socket of clients) socket.close(1001);
 	for (const clients of basecampSockets.values()) for (const socket of clients) socket.close(1001);

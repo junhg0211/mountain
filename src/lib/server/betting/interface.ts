@@ -67,9 +67,13 @@ export async function applyMutation(
 	input: Mutation
 ) {
 	const changed = await mutateSession(actor, sessionId, requestId, input);
-	if (changed) publishBettingUpdate(actor.guildId, sessionId);
+	refreshBettingViews(actor.guildId, sessionId, changed);
+}
+
+export function refreshBettingViews(guildId: string, sessionId: string, changed = true) {
+	if (changed) publishBettingUpdate(guildId, sessionId);
 	// Reload fresh committed state even on an idempotent replay so a previous edit failure can heal.
-	void refreshDiscordDashboard({ guildId: actor.guildId, sessionId }).catch((error) =>
+	void refreshDiscordDashboard({ guildId, sessionId }).catch((error) =>
 		console.error('CBP dashboard refresh failed:', error)
 	);
 }

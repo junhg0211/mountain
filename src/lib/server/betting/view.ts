@@ -217,6 +217,8 @@ export async function sessionView(key: SessionKey, userId?: string) {
 						participants.reduce((sum, player) => sum + BigInt(player.committed), 0n)
 					),
 					fee: dbRound.status === 'SETTLED' ? String(dbRound.fee) : '0',
+					turnDeadline:
+						dbRound.turn_deadline == null ? null : Math.floor(Number(dbRound.turn_deadline) * 1000),
 					turnUserId: dbRound.turn_user_id ? String(dbRound.turn_user_id) : null,
 					token: roundToken(sequence, Number(dbRound.revision)),
 					condition: readCondition(dbRound),

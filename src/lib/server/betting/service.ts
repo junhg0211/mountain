@@ -10,6 +10,7 @@ import {
 	type FluerPolicy
 } from '../economy/fluer/wallet';
 import { MAX_FLUER } from '../economy/fluer/units';
+import { TURN_TIMEOUT_SECONDS } from './turn-policy';
 import { targetAmount, validateCondition, type BettingCondition } from './calculator';
 import {
 	ACTIONS,
@@ -138,11 +139,26 @@ export async function createSession(actor: Actor, rawTitle: string, requestId: s
 	});
 }
 
-export async function mutateSession(
+export function mutateSession(actor: Actor, sessionId: string, requestId: string, input: Mutation) {
+	return runMutation(actor, sessionId, requestId, input);
+}
+
+export function expireTurn(key: RoundKey, userId: string, revision: number) {
+	return runMutation(
+		{ guildId: key.guildId, userId, canManage: false },
+		key.sessionId,
+		crypto.randomUUID(),
+		{ operation: 'act', action: 'FOLD', turn: roundToken(key.sequence, revision) },
+		true
+	);
+}
+
+async function runMutation(
 	actor: Actor,
 	sessionId: string,
 	requestId: string,
-	input: Mutation
+	input: Mutation,
+	timeout = false
 ) {
 	if (!validRequest.test(requestId) || !validSession.test(sessionId)) throw new CbpError('invalid');
 	const { guildId, userId } = actor;
@@ -216,7 +232,15 @@ export async function mutateSession(
 				break;
 			case 'act':
 				assertRoundToken(roundKey, round, input.turn);
-				await playTurn(tx, roundKey, round, userId, requestId, policy, input.action, date);
+				if (timeout) {
+					if (
+						round.status !== 'BETTING' ||
+						round.turn_user_id !== userId ||
+						!Number(round.turn_expired)
+					)
+						return false;
+				} else if (Number(round.turn_expired)) throw new CbpError('timeout');
+				await playTurn(tx, roundKey, round, userId, requestId, policy, input.action, date, timeout);
 				break;
 			case 'finish':
 			case 'advance':
@@ -237,7 +261,7 @@ export async function mutateSession(
 							Number(player.committed_counter) === Number(round.counter)
 					);
 					if (!canFinishBetting(round.status, allMatched)) throw new CbpError('state');
-					await tx`UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1, turn_user_id=NULL
+					await tx`UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1, turn_user_id=NULL, turn_deadline_at=NULL
 						WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
 					await recordAction(
 						tx,
@@ -378,9 +402,9 @@ async function startRound(
 	const queueId = next.queueId ?? (await insertQueueEntry(tx, key, next.condition, 1));
 	await tx`
 		INSERT INTO cbp_rounds (guild_id, session_id, sequence, queue_id, base_amount, multiplier,
-			max_counter, pot, turn_user_id, status)
+			max_counter, pot, turn_user_id, turn_deadline_at, status)
 		VALUES (${guildId}, ${sessionId}, ${sequence}, ${queueId}, ${baseAmount}, ${multiplier},
-			${maxCounter}, ${String(pot)}, ${turnOrder[0]}, 'BETTING')
+			${maxCounter}, ${String(pot)}, ${turnOrder[0]}, TIMESTAMPADD(SECOND, ${TURN_TIMEOUT_SECONDS}, CURRENT_TIMESTAMP(3)), 'BETTING')
 	`;
 	// The first BASE action preserves the opener even if the round ends before anyone acts.
 	for (const userId of turnOrder) {
@@ -404,7 +428,8 @@ async function playTurn(
 	requestId: string,
 	policy: FluerPolicy,
 	action: BettingAction,
-	date: string
+	date: string,
+	timeout: boolean
 ) {
 	const { guildId, sessionId, sequence } = key;
 	if (round.status !== 'BETTING') throw new CbpError('state');
@@ -462,6 +487,8 @@ async function playTurn(
 	await tx`
 		UPDATE cbp_rounds SET counter=${nextCounter}, pot=${String(pot)}, revision=${revision},
 			turn_user_id=${nextPlayer ? String(nextPlayer.user_id) : null},
+			turn_deadline_at=CASE WHEN ${Boolean(nextPlayer)}
+				THEN TIMESTAMPADD(SECOND, ${TURN_TIMEOUT_SECONDS}, CURRENT_TIMESTAMP(3)) ELSE NULL END,
 			status=${nextPlayer ? 'BETTING' : 'BETTING_CLOSED'}
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;
@@ -469,7 +496,7 @@ async function playTurn(
 		tx,
 		key,
 		userId,
-		action,
+		timeout ? 'TIMEOUT_FOLD' : action,
 		counter,
 		nextCounter,
 		additional,
@@ -526,7 +553,8 @@ async function advanceBettingStage(
 			AND folded=FALSE AND all_in=FALSE
 	`;
 	await tx`
-		UPDATE cbp_rounds SET status='BETTING', revision=revision+1, turn_user_id=${String(firstPlayer.user_id)}
+		UPDATE cbp_rounds SET status='BETTING', revision=revision+1, turn_user_id=${String(firstPlayer.user_id)},
+			turn_deadline_at=TIMESTAMPADD(SECOND, ${TURN_TIMEOUT_SECONDS}, CURRENT_TIMESTAMP(3))
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;
 	const counter = Number(round.counter);
@@ -646,7 +674,7 @@ async function processResult(
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;
 	await tx`
-		UPDATE cbp_rounds SET status=${status}, revision=revision+1, turn_user_id=NULL,
+		UPDATE cbp_rounds SET status=${status}, revision=revision+1, turn_user_id=NULL, turn_deadline_at=NULL,
 			pot=0, fee=${String(fee)}, settled_at=CURRENT_TIMESTAMP
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;

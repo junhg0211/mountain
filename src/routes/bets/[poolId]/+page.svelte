@@ -21,6 +21,17 @@
 	let showBalances = $derived(view.participants.some((player) => player.balance !== null));
 	let hasPayout = $derived(view.participants.some((player) => player.payout !== null));
 
+	let now = $state(Date.now());
+	let remainingSeconds = $derived(
+		round?.turnDeadline == null ? null : Math.max(0, Math.ceil((round.turnDeadline - now) / 1000))
+	);
+	$effect(() => {
+		if (round?.turnDeadline == null) return;
+		now = Date.now();
+		const timer = setInterval(() => (now = Date.now()), 250);
+		return () => clearInterval(timer);
+	});
+
 	const submit: SubmitFunction = ({ cancel }) => {
 		if (pending) return cancel();
 		pending = true;
@@ -158,9 +169,15 @@
 							<span class="status-tag" data-status={round.status}>{statusLabel(round.status)}</span>
 						</div>
 						{#if isMyTurn}
-							<strong class="turn-note">내 차례</strong>
+							<strong class="turn-note"
+								>내 차례{#if remainingSeconds !== null}
+									· {remainingSeconds}초{/if}</strong
+							>
 						{:else if turnName}
-							<span class="turn-note">현재 차례 <strong>{turnName}</strong></span>
+							<span class="turn-note"
+								>현재 차례 <strong>{turnName}</strong>{#if remainingSeconds !== null}
+									· {remainingSeconds}초{/if}</span
+							>
 						{/if}
 					</header>
 					<div class="round-score">
@@ -215,7 +232,7 @@
 									<button
 										name="action"
 										value={action.action}
-										disabled={pending || !action.eligible}
+										disabled={pending || !action.eligible || remainingSeconds === 0}
 										class:button-primary={action.action === 'CALL'}
 										class:button-danger={action.action === 'FOLD'}
 									>
@@ -373,7 +390,13 @@
 								{#each view.events as event}
 									<tr>
 										<th scope="row">{event.name}</th>
-										<td>{event.action === 'STAGE_START' ? '다음 단계 시작' : event.action}</td>
+										<td
+											>{event.action === 'STAGE_START'
+												? '다음 단계 시작'
+												: event.action === 'TIMEOUT_FOLD'
+													? '시간 초과 기권'
+													: event.action}</td
+										>
 										<td class="align-end">{event.before} → {event.after}</td>
 										<td class="align-end"><FluerAmount value={event.amount} /></td>
 									</tr>

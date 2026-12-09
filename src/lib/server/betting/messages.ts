@@ -88,6 +88,11 @@ export function errorMessage(error: unknown, language: Language): string | null 
 			'현재 차례의 플레이어만 행동할 수 있습니다.',
 			'手番のプレイヤーのみ操作できます。'
 		),
+		timeout: t(
+			'Your turn expired. The server will fold automatically.',
+			'턴 제한시간이 지나 자동으로 기권 처리됩니다.',
+			'制限時間を過ぎたため、自動でフォールドします。'
+		),
 		counter: t(
 			'Maximum counter exceeded.',
 			'최대 카운터를 초과합니다.',

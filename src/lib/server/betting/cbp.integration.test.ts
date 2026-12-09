@@ -8,7 +8,7 @@ import { MAX_FLUER } from '../economy/fluer/units';
 import { transferFluer } from '../economy/fluer/transfer';
 import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
 import { migrateLegacyBetting } from './legacy-migration';
-import { createSession, mutateSession, type Actor, type Mutation } from './service';
+import { createSession, expireTurn, mutateSession, type Actor, type Mutation } from './service';
 import { listSessions, sessionView } from './view';
 import { readDailyWager, readRound, readSession, type RoundKey } from './storage';
 
@@ -559,6 +559,51 @@ integration(
 			condition: { baseAmount: '80' }
 		});
 		expect(current.upcoming).toMatchObject({ sequence: 5, reusesCondition: true });
+	},
+	20_000
+);
+
+integration(
+	'expires persistent turn deadlines once and settles the last remaining player',
+	async () => {
+		const {
+			db,
+			guildId,
+			actors: [a, b, c]
+		} = await fixture();
+		for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 1000n);
+		const { sessionId, start } = await setupGame(a, [a, b, c]);
+		const key = { guildId, sessionId, sequence: 1 };
+		await start();
+		expect(await expireTurn(key, a.userId, 0)).toBe(false);
+		await db`UPDATE cbp_rounds SET turn_deadline_at=CURRENT_TIMESTAMP(3) - INTERVAL 1 SECOND
+			WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=1`;
+		await closeDB();
+		await expect(
+			run(a, sessionId, { operation: 'act', action: 'CALL', turn: '1:0' })
+		).rejects.toThrow('timeout');
+		const outcomes = await Promise.allSettled([
+			expireTurn(key, a.userId, 0),
+			expireTurn(key, a.userId, 0)
+		]);
+		expect(outcomes.filter((result) => result.status === 'fulfilled')).toEqual([
+			{ status: 'fulfilled', value: true }
+		]);
+		const afterFirst = await sessionView(key);
+		expect(afterFirst.round).toMatchObject({ status: 'BETTING', turnUserId: b.userId });
+		expect(afterFirst.events[0].action).toBe('TIMEOUT_FOLD');
+		expect(await expireTurn(key, b.userId, 1)).toBe(false);
+
+		const reopened = await getDB();
+		await reopened`UPDATE cbp_rounds SET turn_deadline_at=CURRENT_TIMESTAMP(3) - INTERVAL 1 SECOND
+			WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=1`;
+		expect(await expireTurn(key, b.userId, 1)).toBe(true);
+		expect(await readRound(reopened, key)).toMatchObject({
+			status: 'SETTLED',
+			turn_deadline: null
+		});
+		expect(await readWallet(reopened, guildId, c.userId)).toBe(1185n);
+		expect(await readDailyWager(reopened, guildId, a.userId)).toBe(100n);
 	},
 	20_000
 );

@@ -1,3 +1,4 @@
+import { TURN_TIMEOUT_SECONDS } from './betting/turn-policy';
 import { SQL } from 'bun';
 import dotenv from 'dotenv';
 import { CBP_TABLES } from './db/cbp-schema';
@@ -785,6 +786,13 @@ async function initializeDatabase(): Promise<SQL> {
 		await connection.unsafe(
 			'ALTER TABLE cbp_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP NULL'
 		);
+		await connection.unsafe(
+			'ALTER TABLE cbp_rounds ADD COLUMN IF NOT EXISTS turn_deadline_at TIMESTAMP(3) NULL DEFAULT NULL, ADD INDEX IF NOT EXISTS cbp_turn_deadlines (status, turn_deadline_at)'
+		);
+		await connection`
+			UPDATE cbp_rounds SET turn_deadline_at=TIMESTAMPADD(SECOND, ${TURN_TIMEOUT_SECONDS}, CURRENT_TIMESTAMP(3))
+			WHERE status='BETTING' AND turn_user_id IS NOT NULL AND turn_deadline_at IS NULL
+		`;
 		await repairItemUseForeignKey(connection, databaseName);
 		await repairExchangeRateHistoryTrigger(connection, databaseName);
 		return connection;

@@ -43,6 +43,8 @@ new round starts with the next enrolled player after the previous round’s open
 first enrolled player if needed. Fold
 exits the round and forfeits any stake if the round settles. Call pays the current difference.
 Up and Jump raise by one and two counters and reopen action for the other players who can still act.
+Each turn lasts 60 seconds by default. Set `CBP_TURN_TIMEOUT_SECONDS` to an integer from 1 to 3600
+to configure new turns. A player who runs out of time folds automatically. Deadlines survive restarts.
 
 A hand advances automatically through betting stages when the remaining players match the
 current bet and at least two players can still act. The next stage starts with the next eligible
