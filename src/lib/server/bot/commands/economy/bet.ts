@@ -151,9 +151,9 @@ const data = describe(
 			c,
 			['result', '결과', '結果'],
 			[
-				'Publish winners and proposed payouts.',
-				'승자 및 정산 예정액을 공개합니다.',
-				'勝者と精算予定額を公開します。'
+				'Select winners and settle the round.',
+				'승자를 선택하고 판을 정산합니다.',
+				'勝者を選んでラウンドを精算します。'
 			]
 		)
 			.addStringOption(sessionOption)
@@ -177,9 +177,9 @@ const data = describe(
 			c,
 			['settle', '정산', '精算'],
 			[
-				'Confirm the published payouts.',
-				'공개된 정산금을 지급합니다.',
-				'公開された精算額を支払います。'
+				'Settle a round with a previously saved result.',
+				'이전에 저장된 결과로 판을 정산합니다.',
+				'以前に保存した結果でラウンドを精算します。'
 			]
 		)
 			.addStringOption(sessionOption)

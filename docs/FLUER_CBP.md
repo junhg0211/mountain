@@ -51,8 +51,8 @@ All-in is a short or exact Call. It commits the available wallet balance or rema
 allowance, whichever is lower, when that amount is positive and no greater than the call due.
 The player remains eligible for the shared pot and has no further betting turns. Only Up and Jump raise the counter. The same shared pot serves all winners, including players who went all-in.
 
-The host or a server manager proposes one or more non-folded winners. The preview publishes the
-5% burn and each winner's payout. Settlement consumes escrow, burns the fee, and splits the
+The host or a server manager selects one or more non-folded winners and settles immediately.
+Settlement consumes escrow, burns the 5% fee, and splits the
 remaining amount evenly. Leftover units go to winners in ascending Discord user ID order.
 Cancelling an unsettled round returns all commitments, including folded commitments, and restores
 each debit to the date on which it was recorded. Settlement and cancellation consume the current
@@ -72,8 +72,8 @@ queue entry. The dashboard shows the latest round and summaries of up to ten ear
 | `/bet start` | Start with the first queued condition or repeat the most recent condition |
 | `/bet fold`, `/bet call`, `/bet up`, `/bet jump`, `/bet all-in` | Play the current turn using the round revision shown on the dashboard |
 | `/bet queue list\|add\|edit\|delete\|move` | View the full queue or manage future conditions as the host |
-| `/bet result` | Publish winners and proposed payouts |
-| `/bet settle` | Confirm the published payouts |
+| `/bet result` | Select winners and settle the round |
+| `/bet settle` | Settle a round with a saved result from the previous workflow |
 | `/bet cancel` | Void the current unsettled round and refund every stake |
 
 The shared Discord message has a personal panel and full queue controls. Personal controls show

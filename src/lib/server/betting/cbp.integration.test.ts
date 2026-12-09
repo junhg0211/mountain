@@ -191,17 +191,17 @@ integration(
 			await expect(
 				run(a, sessionId, { operation: 'result', turn: '1:3', winners: [c.userId] })
 			).rejects.toThrow('invalid');
-			await run(a, sessionId, { operation: 'result', turn: '1:3', winners: [b.userId, a.userId] });
-			const proposed = await sessionView(key, b.userId);
-			expect(proposed.round).toMatchObject({ status: 'SETTLEMENT_PENDING', fee: '20' });
-			expect(proposed.participants.map((p) => p.payout)).toEqual(['200', '199', null]);
 			expect((await readPolicy(db, guildId)).totalSupply).toBe(20_119n);
 
+			const result: Mutation = { operation: 'result', turn: '1:3', winners: [b.userId, a.userId] };
 			const settled = await Promise.allSettled([
-				run(a, sessionId, { operation: 'settle', turn: '1:4' }),
-				run(a, sessionId, { operation: 'settle', turn: '1:4' })
+				run(a, sessionId, result),
+				run(a, sessionId, result)
 			]);
 			expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+			const finalized = await sessionView(key, b.userId);
+			expect(finalized.round).toMatchObject({ status: 'SETTLED', fee: '20' });
+			expect(finalized.participants.map((p) => p.payout)).toEqual(['200', '199', null]);
 			expect(await readRound(db, key)).toMatchObject({ status: 'SETTLED', fee: '20', pot: '0' });
 			expect((await readPolicy(db, guildId)).totalSupply).toBe(20_099n);
 			const balances = await Promise.all(playerIds.map((id) => readWallet(db, guildId, id)));
@@ -378,7 +378,6 @@ integration(
 			winners: [a.userId],
 			turn: (await view()).round!.token
 		});
-		await run(a, sessionId, { operation: 'settle', turn: (await view()).round!.token });
 		await expect(
 			run(b, sessionId, { operation: 'end', version: (await view()).version })
 		).rejects.toThrow('permission');
@@ -440,7 +439,6 @@ integration(
 		}
 		await move(a, { operation: 'finish', turn: (await view()).round!.token });
 		await move(a, { operation: 'result', winners: [a.userId], turn: (await view()).round!.token });
-		await move(a, { operation: 'settle', turn: (await view()).round!.token });
 		expect((await view()).upcoming).toEqual({
 			sequence: 2,
 			reusesCondition: false,
@@ -516,7 +514,6 @@ integration(
 		});
 		await move(a, { operation: 'act', action: 'FOLD', turn: '3:0' });
 		await move(a, { operation: 'result', winners: [b.userId], turn: '3:1' });
-		await move(a, { operation: 'settle', turn: '3:2' });
 		await move(a, { operation: 'leave', sequence: 3 });
 		await optIn(3, [c]);
 		await move(a, await startInput([b, c]));

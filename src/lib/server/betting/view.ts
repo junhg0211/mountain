@@ -160,7 +160,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 				folded: Boolean(Number(row.folded)),
 				allIn: Boolean(Number(row.all_in)),
 				pending: Boolean(Number(row.pending_action)),
-				payout: row.payout === null ? null : String(row.payout)
+				payout: dbRound?.status === 'SETTLED' && row.payout !== null ? String(row.payout) : null
 			})
 		);
 		const actionRows = dbRound
@@ -205,7 +205,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 					grossPot: String(
 						participants.reduce((sum, player) => sum + BigInt(player.committed), 0n)
 					),
-					fee: String(dbRound.fee),
+					fee: dbRound.status === 'SETTLED' ? String(dbRound.fee) : '0',
 					turnUserId: dbRound.turn_user_id ? String(dbRound.turn_user_id) : null,
 					token: roundToken(sequence, Number(dbRound.revision)),
 					condition: readCondition(dbRound),

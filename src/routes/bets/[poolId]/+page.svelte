@@ -228,15 +228,6 @@
 									</button>
 								{/each}
 							</form>
-							{#if host}
-								<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
-									{@render fields('finish')}
-									<button disabled={pending || !round.canFinish}>베팅 마무리</button>
-									{#if !round.canFinish}<span class="muted"
-											>남은 플레이어가 현재 베팅액을 맞추면 마무리할 수 있습니다.</span
-										>{/if}
-								</form>
-							{/if}
 							<details class="action-help">
 								<summary>올인 규칙</summary>
 								<p>
@@ -305,7 +296,7 @@
 						</table>
 					</div>
 
-					{#if round.status === 'SETTLEMENT_PENDING' || round.status === 'SETTLED'}
+					{#if round.status === 'SETTLED'}
 						<p class="table-note">
 							판돈의 5% 소각 <strong><FluerAmount value={round.fee} /></strong> · 공동 승자에게 균등 배분하며,
 							나머지는 사용자 ID 오름차순으로 지급합니다.
@@ -325,26 +316,28 @@
 														type="checkbox"
 														name="winner"
 														value={player.userId}
-														checked={player.payout !== null}
 													/>{player.name}</label
 												>
 											{/each}
 										</div>
 									</fieldset>
-									<div><button disabled={pending}>정산 예정액 공개</button></div>
+									<div><button class="button-primary" disabled={pending}>정산 확정</button></div>
 								</form>
 							{/if}
 							<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
 								{@render fields()}
-								{#if round.status === 'SETTLEMENT_PENDING'}
-									<button class="button-primary" name="operation" value="settle" disabled={pending}
-										>정산 확정</button
+								{#if round.status === 'BETTING'}
+									<button name="operation" value="finish" disabled={pending || !round.canFinish}
+										>베팅 마무리</button
 									>
 								{/if}
 								<button name="operation" value="cancel" class="button-danger" disabled={pending}
 									>판 무효화 및 환불</button
 								>
 							</form>
+							{#if round.status === 'BETTING' && !round.canFinish}
+								<p class="muted">남은 플레이어가 현재 베팅액을 맞추면 마무리할 수 있습니다.</p>
+							{/if}
 						</div>
 					{/if}
 				</section>

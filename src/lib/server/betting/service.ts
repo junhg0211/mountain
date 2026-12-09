@@ -522,117 +522,112 @@ async function processResult(
 	const pot = BigInt(String(round.pot));
 	let status: string;
 	let fee = BigInt(String(round.fee));
-	if (input.operation === 'result') {
-		if (round.status !== 'BETTING_CLOSED' && round.status !== 'SETTLEMENT_PENDING')
-			throw new CbpError('state');
-		const eligible = new Set(
-			players.filter((player) => !Number(player.folded)).map((player) => player.user_id)
-		);
-		const winners = [...new Set(input.winners)];
-		if (!winners.length || winners.some((winner) => !eligible.has(winner)))
-			throw new CbpError('invalid');
-		await tx`
-			UPDATE cbp_participants SET payout=NULL WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
-		`;
-		fee = bettingFee(pot);
-		for (const winner of splitPot(pot - fee, winners)) {
-			await tx`
-				UPDATE cbp_participants SET payout=${String(winner.amount)}
-				WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${winner.userId}
-			`;
-		}
-		status = 'SETTLEMENT_PENDING';
-	} else {
-		if (!isOpenRound(round)) throw new CbpError('state');
-		const ref = `${sessionId}:${sequence}`;
-		if (input.operation === 'settle') {
-			if (round.status !== 'SETTLEMENT_PENDING') throw new CbpError('state');
-			const winners = players.filter((player) => player.payout !== null);
-			if (
-				!winners.length ||
-				winners.reduce((sum, player) => sum + BigInt(String(player.payout)), 0n) + fee !== pot
-			)
-				throw new Error('CBP payout total differs from escrow.');
-			for (const winner of winners)
-				await moveFluer(
-					tx,
-					guildId,
-					String(winner.user_id),
-					BigInt(String(winner.payout)),
-					'PAYOUT',
-					ref
-				);
-			if (fee) {
-				await changeSupply(tx, guildId, policy, -fee);
-				await recordAction(
-					tx,
-					key,
-					userId,
-					'FEE',
-					Number(round.counter),
-					Number(round.counter),
-					fee,
-					null,
-					requestId
-				);
-			}
-			status = 'SETTLED';
-		} else {
-			const committed = players.reduce(
-				(sum, player) => sum + BigInt(String(player.committed_amount)),
-				0n
+	if (!isOpenRound(round)) throw new CbpError('state');
+	const ref = `${sessionId}:${sequence}`;
+	if (input.operation !== 'cancel') {
+		let payouts: { userId: string; amount: bigint }[];
+		if (input.operation === 'result') {
+			if (round.status !== 'BETTING_CLOSED' && round.status !== 'SETTLEMENT_PENDING')
+				throw new CbpError('state');
+			const eligible = new Set(
+				players.filter((player) => !Number(player.folded)).map((player) => String(player.user_id))
 			);
-			if (committed !== pot) throw new Error('CBP stake total differs from escrow.');
-			for (const player of players)
-				await moveFluer(
-					tx,
-					guildId,
-					String(player.user_id),
-					BigInt(String(player.committed_amount)),
-					'REFUND',
-					ref
-				);
-			const dates = await tx`
-				SELECT user_id, DATE_FORMAT(wager_date, '%Y-%m-%d') AS date,
-					CAST(SUM(additional_amount) AS CHAR) AS amount
-				FROM cbp_actions WHERE guild_id=${guildId} AND session_id=${sessionId}
-					AND sequence=${sequence} AND wager_date IS NOT NULL
-				GROUP BY user_id, wager_date
+			const winners = [...new Set(input.winners)];
+			if (!winners.length || winners.some((winner) => !eligible.has(winner)))
+				throw new CbpError('invalid');
+			fee = bettingFee(pot);
+			payouts = splitPot(pot - fee, winners);
+			await tx`
+				UPDATE cbp_participants SET payout=NULL WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 			`;
-			for (const debit of dates as Row[]) {
-				const amount = String(debit.amount);
-				const updated = await tx`
-					UPDATE cbp_daily_wagers SET total=total-CAST(${amount} AS UNSIGNED)
-					WHERE guild_id=${guildId} AND user_id=${String(debit.user_id)} AND wager_date=${String(debit.date)}
-						AND total>=CAST(${amount} AS UNSIGNED)
-				`;
-				if (Number(updated.affectedRows) !== 1)
-					throw new Error('CBP wager total differs from recorded debits.');
-			}
-			fee = 0n;
-			await tx`UPDATE cbp_participants SET payout=NULL WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
-			status = 'CANCELLED';
+		} else {
+			if (round.status !== 'SETTLEMENT_PENDING') throw new CbpError('state');
+			payouts = players
+				.filter((player) => player.payout !== null)
+				.map((player) => ({
+					userId: String(player.user_id),
+					amount: BigInt(String(player.payout))
+				}));
 		}
-		await tx`
-			DELETE FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${sessionId} AND id=${String(round.queue_id)}
+		if (!payouts.length || payouts.reduce((sum, winner) => sum + winner.amount, 0n) + fee !== pot)
+			throw new Error('CBP payout total differs from escrow.');
+		for (const winner of payouts) {
+			if (input.operation === 'result')
+				await tx`
+					UPDATE cbp_participants SET payout=${String(winner.amount)}
+					WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${winner.userId}
+				`;
+			await moveFluer(tx, guildId, winner.userId, winner.amount, 'PAYOUT', ref);
+		}
+		if (fee) {
+			await changeSupply(tx, guildId, policy, -fee);
+			await recordAction(
+				tx,
+				key,
+				userId,
+				'FEE',
+				Number(round.counter),
+				Number(round.counter),
+				fee,
+				null,
+				requestId
+			);
+		}
+		status = 'SETTLED';
+	} else {
+		const committed = players.reduce(
+			(sum, player) => sum + BigInt(String(player.committed_amount)),
+			0n
+		);
+		if (committed !== pot) throw new Error('CBP stake total differs from escrow.');
+		for (const player of players)
+			await moveFluer(
+				tx,
+				guildId,
+				String(player.user_id),
+				BigInt(String(player.committed_amount)),
+				'REFUND',
+				ref
+			);
+		const dates = await tx`
+			SELECT user_id, DATE_FORMAT(wager_date, '%Y-%m-%d') AS date,
+				CAST(SUM(additional_amount) AS CHAR) AS amount
+			FROM cbp_actions WHERE guild_id=${guildId} AND session_id=${sessionId}
+				AND sequence=${sequence} AND wager_date IS NOT NULL
+			GROUP BY user_id, wager_date
 		`;
-		await tx`
-			INSERT INTO cbp_lobby (guild_id, session_id, user_id)
-			SELECT guild_id, session_id, user_id FROM cbp_participants
-			WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
-		`;
+		for (const debit of dates as Row[]) {
+			const amount = String(debit.amount);
+			const updated = await tx`
+				UPDATE cbp_daily_wagers SET total=total-CAST(${amount} AS UNSIGNED)
+				WHERE guild_id=${guildId} AND user_id=${String(debit.user_id)} AND wager_date=${String(debit.date)}
+					AND total>=CAST(${amount} AS UNSIGNED)
+			`;
+			if (Number(updated.affectedRows) !== 1)
+				throw new Error('CBP wager total differs from recorded debits.');
+		}
+		fee = 0n;
+		await tx`UPDATE cbp_participants SET payout=NULL WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
+		status = 'CANCELLED';
 	}
-	const terminal = status === 'SETTLED' || status === 'CANCELLED';
+	await tx`
+		DELETE FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${sessionId} AND id=${String(round.queue_id)}
+	`;
+	await tx`
+		INSERT INTO cbp_lobby (guild_id, session_id, user_id)
+		SELECT guild_id, session_id, user_id FROM cbp_participants
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+	`;
 	await tx`
 		UPDATE cbp_rounds SET status=${status}, revision=revision+1, turn_user_id=NULL,
-			pot=${terminal ? '0' : String(pot)}, fee=${String(fee)}, settled_at=CASE WHEN ${terminal} THEN CURRENT_TIMESTAMP ELSE NULL END
+			pot=0, fee=${String(fee)}, settled_at=CURRENT_TIMESTAMP
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;
 	await recordAction(
 		tx,
 		key,
 		userId,
-		input.operation.toUpperCase(),
+		status === 'SETTLED' ? 'SETTLE' : 'CANCEL',
 		Number(round.counter),
 		Number(round.counter),
 		0n,
