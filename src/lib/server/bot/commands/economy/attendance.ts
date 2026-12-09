@@ -1,3 +1,4 @@
+import { getGuildMember } from '$lib/server/discord/users';
 import { getLanguage } from '$lib/server/bot/i18n';
 import { formatMoneyDisplay } from '$lib/economy/money-display';
 import { sendTransactionNotification } from '$lib/server/bot/notifications';
@@ -80,6 +81,11 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		return;
 	}
 
+	const member = await getGuildMember(interaction.guildId, interaction.user.id);
+	if (!member || member.user.bot) {
+		await interaction.editReply({ content: { en: 'Server membership required.', ko: '서버 멤버만 출석할 수 있습니다.', ja: 'サーバーメンバーのみ出席できます。' }[language] });
+		return;
+	}
 	await ensureUser(
 		interaction.user.id,
 		interaction.user.globalName || interaction.user.username,
@@ -107,7 +113,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 			`📅 **출석 보상**\n사용자: ${interaction.user}\n지급액: **${formatMoneyDisplay(result.reward)} ${unit}**\n지급 후 잔액: **${formatMoneyDisplay(result.balance)} ${unit}**\n연속 출석: **${result.currentStreak}일** · 최장 **${result.longestStreak}일**`
 		);
 		await interaction.editReply({
-			content: messages[language],
+			content: `${messages[language]} · **${result.fluerReward} ƒ**`,
 			embeds: randomWordEmbed ? [randomWordEmbed] : []
 		});
 	} catch (error) {

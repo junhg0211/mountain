@@ -15,14 +15,13 @@ These rules apply to every change in this repository.
 
 - Economy data is isolated by Discord `guild_id`. Every account, balance query, transaction, and
   setting must include the guild context.
-- Money has exactly two decimal places and the minimum positive amount is `0.01`. Parse external
+- TOKUN has exactly two decimal places and the minimum positive amount is `0.01`. Parse external
   input with `parseMoney` and calculate with integer cents/`bigint`; never use floating-point math.
-- Every balance mutation must write its ledger row to `transactions` inside the same database
-  transaction. A balance change without a ledger record is not allowed.
+- Write TOKUN balance mutations to `transactions`, and Fluer balance mutations to
+  `fluer_transactions`, in the same database transaction as the respective balance change.
 - Ledger direction is fixed: transfer = sender and recipient, mint = null sender and target
-  recipient, burn = target sender and null recipient. Betting uses `bet_stake` (user to escrow),
-  `bet_payout` (escrow to winner), and `bet_refund` (escrow back to participant), each linked by
-  `betting_pool_id`. Attendance uses `attendance` with a null sender and the rewarded user as the
+  recipient, burn = target sender and null recipient. Legacy TOKUN betting used `bet_stake` (user to escrow),
+  `bet_payout` (escrow to winner), and `bet_refund` (escrow back to participant), linked to its pool before cutover. Attendance uses `attendance` with a null sender and the rewarded user as the
   recipient.
 - Voice activity rewards use `voice_activity` with a null sender and the rewarded user as the
   recipient. They are limited by a per-user Korean-calendar daily cap and a unique five-minute
@@ -30,9 +29,11 @@ These rules apply to every change in this repository.
 - Monthly balance burns use `monthly_burn` with the debited user as sender and a null recipient.
   Store percentage as integer basis points, round each account's burn down to cents, and guard each
   guild/month with a unique `monthly_burn_runs` row in the same transaction.
-- Team betting uses option `A` or `B`. Settle the full escrow pot among the winning option in
-  proportion to each winner's integer-cent stake, distribute remainder cents deterministically,
-  and write one `bet_payout` ledger row per recipient in the settlement transaction.
+- CBP uses whole Fluer units with `bigint`. Count actual wager debits by guild, user, and
+  Asia/Seoul date. Refunds restore each debit on its original date.
+- Lock the guild Fluer policy before modifying a Fluer wallet or CBP session. Settle using the
+  proposed winners and award the escrow less the rounded-down 5% burn in the same transaction.
+  Split the balance equally and assign remainder units in ascending user-ID order.
 - Lock affected accounts (`FOR UPDATE`) and check available balance before debits.
 - Discord transaction notifications are best-effort and happen only after the database transaction
   commits. Notification failure must not roll back a successful monetary operation.

@@ -1,0 +1,261 @@
+import { getDB } from '../db';
+import { getGuildDisplayNames } from '../discord/users';
+import { getKoreanAttendanceDate } from '../economy/korean-date';
+import { ensurePolicy, readPolicy, readWallet } from '../economy/fluer/wallet';
+import { MAX_FLUER } from '../economy/fluer/units';
+import { purchasePrice } from '../economy/fluer/purchase';
+import { targetAmount } from './calculator';
+import { ACTIONS, actionCost } from './protocol';
+import { roundToken } from './service';
+import {
+	assertCbpAvailable,
+	CbpError,
+	isOpenRound,
+	readCondition,
+	readDailyWager,
+	readLobby,
+	readParticipants,
+	readQueue,
+	readRound,
+	readSession,
+	type RoundStatus,
+	type Row,
+	type SessionKey
+} from './storage';
+
+export async function fluerOverview(guildId: string, userId: string) {
+	const db = await getDB();
+	await ensurePolicy(db, guildId);
+	return db.begin((tx) => fluerDetails(tx, guildId, userId));
+}
+
+async function fluerDetails(
+	db: Awaited<ReturnType<typeof getDB>>,
+	guildId: string,
+	userId: string
+) {
+	const policy = await readPolicy(db, guildId);
+	const date = getKoreanAttendanceDate();
+	const balance = await readWallet(db, guildId, userId);
+	const wagered = await readDailyWager(db, guildId, userId, date);
+	const allowance = policy.dailyWagerLimit > wagered ? policy.dailyWagerLimit - wagered : 0n;
+	return {
+		balance: String(balance),
+		wagered: String(wagered),
+		allowance: String(allowance),
+		date,
+		dailyLimit: String(policy.dailyWagerLimit),
+		purchaseLimit: policy.dailyPurchaseLimit?.toString() ?? null,
+		purchaseRate: String(policy.purchaseRate),
+		rateUpdatedAt: policy.rateUpdatedAt,
+		attendanceReward: String(policy.attendanceReward),
+		purchaseQuantity: String(policy.purchaseQuantity),
+		purchasePrice: purchasePrice(policy),
+		purchaseEnabled: policy.purchaseEnabled,
+		defaultMultiplier: policy.defaultMultiplier,
+		totalSupply: String(policy.totalSupply),
+		totalMinted: String(policy.totalMinted),
+		totalBurned: String(policy.totalBurned)
+	};
+}
+
+export async function listSessions(guildId: string) {
+	const db = await getDB();
+	await assertCbpAvailable(db, guildId);
+	const rows = await db`
+		SELECT s.id, s.title, s.owner_id, s.round_sequence, u.username AS owner_name, r.status,
+			CAST(r.pot AS CHAR) AS pot,
+			CAST(CASE WHEN r.status IN ('BETTING','BETTING_CLOSED','SETTLEMENT_PENDING')
+				THEN r.base_amount ELSE COALESCE(q.base_amount,r.base_amount) END AS CHAR) AS base_amount,
+			CASE WHEN r.status IN ('BETTING','BETTING_CLOSED','SETTLEMENT_PENDING')
+				THEN r.multiplier ELSE COALESCE(q.multiplier,r.multiplier) END AS multiplier,
+			CASE WHEN r.status IN ('BETTING','BETTING_CLOSED','SETTLEMENT_PENDING')
+				THEN r.max_counter ELSE COALESCE(q.max_counter,r.max_counter) END AS max_counter,
+			(q.id IS NOT NULL) AS has_queue,
+			(SELECT COUNT(*) FROM cbp_lobby l WHERE l.guild_id=s.guild_id AND l.session_id=s.id) AS lobby_count,
+			(SELECT COUNT(*) FROM cbp_participants p WHERE p.guild_id=s.guild_id AND p.session_id=s.id
+				AND p.sequence=s.round_sequence AND p.folded=FALSE) AS active_count
+		FROM cbp_sessions s JOIN users u ON u.id=s.owner_id
+		LEFT JOIN cbp_rounds r ON r.guild_id=s.guild_id AND r.session_id=s.id AND r.sequence=s.round_sequence
+		LEFT JOIN cbp_queue q ON q.guild_id=s.guild_id AND q.session_id=s.id
+			AND q.position=(SELECT MIN(position) FROM cbp_queue x WHERE x.guild_id=s.guild_id AND x.session_id=s.id)
+		WHERE s.guild_id=${guildId} ORDER BY s.created_at DESC, s.id LIMIT 100
+	`;
+	const names = await getGuildDisplayNames(
+		guildId,
+		rows.map((row: Row) => String(row.owner_id))
+	);
+	return (rows as Row[]).map((row) => {
+		const active = Boolean(row.status && isOpenRound(row));
+		const waiting = !active && (!row.status || Number(row.has_queue) || Number(row.lobby_count));
+		const condition = row.base_amount === null ? null : readCondition(row);
+		return {
+			id: String(row.id),
+			title: String(row.title),
+			ownerName: names.get(String(row.owner_id)) ?? String(row.owner_name),
+			participantCount: Number(active ? row.active_count : row.lobby_count),
+			sequence: Number(row.round_sequence) + (waiting || !row.round_sequence ? 1 : 0),
+			status: (waiting ? 'WAITING' : row.status) as RoundStatus,
+			pot: String(row.pot ?? '0'),
+			condition,
+			maximum: condition ? String(targetAmount(condition, condition.maxCounter)) : null
+		};
+	});
+}
+
+export async function sessionView(key: SessionKey, userId?: string) {
+	const { guildId, sessionId } = key;
+	const db = await getDB();
+	await ensurePolicy(db, guildId);
+	const view = await db.begin(async (tx) => {
+		await assertCbpAvailable(tx, guildId);
+		const [session] = await readSession(tx, key);
+		if (!session) throw new CbpError('not-found');
+		const sequence = Number(session.round_sequence);
+		const roundKey = { ...key, sequence };
+		const dbRound = await readRound(tx, roundKey);
+		const active = isOpenRound(dbRound);
+		const queue = ((await readQueue(tx, key)) as Row[])
+			.filter((entry) => !active || dbRound?.queue_id !== entry.id)
+			.map((entry) => {
+				const condition = readCondition(entry);
+				return {
+					id: String(entry.id),
+					...condition,
+					maximum: String(targetAmount(condition, condition.maxCounter))
+				};
+			});
+		const lobby = ((await readLobby(tx, key)) as Row[]).map((row) => ({
+			userId: String(row.user_id),
+			name: String(row.username)
+		}));
+		const ownerId = String(session.owner_id);
+		const [owner] = await tx`SELECT username FROM users WHERE id=${ownerId}`;
+		const participants = (dbRound ? ((await readParticipants(tx, roundKey)) as Row[]) : []).map(
+			(row) => ({
+				userId: String(row.user_id),
+				name: String(row.username),
+				committed: String(row.committed_amount),
+				acceptedCounter: Number(row.committed_counter),
+				lastAction: row.last_action ? String(row.last_action) : null,
+				folded: Boolean(Number(row.folded)),
+				allIn: Boolean(Number(row.all_in)),
+				pending: Boolean(Number(row.pending_action)),
+				payout: row.payout === null ? null : String(row.payout)
+			})
+		);
+		const actionRows = dbRound
+			? await tx`
+			SELECT a.user_id, u.username, a.action, a.counter_before, a.counter_after,
+				CAST(a.additional_amount AS CHAR) AS amount, a.created_at
+			FROM cbp_actions a LEFT JOIN users u ON u.id=a.user_id
+			WHERE a.guild_id=${guildId} AND a.session_id=${sessionId} AND a.sequence=${sequence}
+			ORDER BY a.id DESC LIMIT 20
+		`
+			: [];
+		const events = (actionRows as Row[]).map((row) => ({
+			userId: String(row.user_id),
+			name: String(row.username ?? row.user_id),
+			action: String(row.action),
+			before: Number(row.counter_before),
+			after: Number(row.counter_after),
+			amount: String(row.amount),
+			createdAt: new Date(row.created_at as Date | string).toISOString()
+		}));
+		const round = dbRound
+			? {
+					sequence,
+					status: dbRound.status as RoundStatus,
+					counter: Number(dbRound.counter),
+					pot: String(dbRound.pot),
+					grossPot: String(
+						participants.reduce((sum, player) => sum + BigInt(player.committed), 0n)
+					),
+					fee: String(dbRound.fee),
+					turnUserId: dbRound.turn_user_id ? String(dbRound.turn_user_id) : null,
+					token: roundToken(sequence, Number(dbRound.revision)),
+					condition: readCondition(dbRound),
+					target: String(targetAmount(readCondition(dbRound), Number(dbRound.counter))),
+					maximum: String(targetAmount(readCondition(dbRound), Number(dbRound.max_counter)))
+				}
+			: null;
+
+		const ownParticipant = participants.find((player) => player.userId === userId);
+		const committed = BigInt(ownParticipant?.committed ?? '0');
+		const turn = round?.status === 'BETTING' && round.turnUserId === userId;
+		const fluer = userId ? await fluerDetails(tx, guildId, userId) : null;
+		const balance = BigInt(fluer?.balance ?? 0);
+		const allowance = BigInt(fluer?.allowance ?? 0);
+		const spendable = balance < allowance ? balance : allowance;
+		const actions = ACTIONS.map((action) => {
+			const cost =
+				round && actionCost(round.condition, round.counter, committed, action, spendable);
+			const additional = cost?.additional;
+			const eligible = Boolean(
+				turn &&
+				fluer &&
+				cost &&
+				cost.additional <= spendable &&
+				BigInt(round!.pot) + cost.additional <= MAX_FLUER
+			);
+			return { action, additional: additional?.toString() ?? null, eligible };
+		});
+		return {
+			id: sessionId,
+			title: String(session.title),
+			ownerId,
+			ownerName: String(owner?.username ?? ownerId),
+			version: Number(session.version),
+			sequence,
+			active,
+			round,
+			participants,
+			lobby,
+			queue,
+			events,
+			actions,
+			dashboard: session.dashboard_message_id
+				? {
+						channelId: String(session.channel_id),
+						messageId: String(session.dashboard_message_id),
+						locale: String(session.dashboard_locale)
+					}
+				: null,
+			userId,
+			personal: fluer && {
+				...fluer,
+				committed: String(committed),
+				maximumAdditional:
+					round?.status === 'BETTING' &&
+					ownParticipant &&
+					!ownParticipant.folded &&
+					!ownParticipant.allIn
+						? String(BigInt(round.maximum) - committed)
+						: '0',
+				joined: lobby.some((member) => member.userId === userId)
+			}
+		};
+	});
+
+	const names = await getGuildDisplayNames(guildId, [
+		view.ownerId,
+		...view.lobby.map((member) => member.userId),
+		...view.participants.map((member) => member.userId),
+		...view.events.map((event) => event.userId)
+	]);
+	return {
+		...view,
+		ownerName: names.get(view.ownerId) ?? view.ownerName,
+		lobby: view.lobby.map((member) => ({
+			...member,
+			name: names.get(member.userId) ?? member.name
+		})),
+		participants: view.participants.map((member) => ({
+			...member,
+			name: names.get(member.userId) ?? member.name
+		})),
+		events: view.events.map((event) => ({ ...event, name: names.get(event.userId) ?? event.name }))
+	};
+}
+
+export type SessionView = Awaited<ReturnType<typeof sessionView>>;

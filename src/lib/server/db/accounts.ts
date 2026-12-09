@@ -1,3 +1,4 @@
+import type { TransactionSQL } from 'bun';
 import { getDB } from '$lib/server/db';
 import { centsToMoney, moneyToCents } from '$lib/server/economy/money';
 
@@ -175,23 +176,30 @@ export async function adjustBalance(
 	type: BalanceAdjustmentType
 ): Promise<string> {
 	const db = await getDB();
-	return db.begin(async (tx) => {
-		await tx`INSERT IGNORE INTO accounts (guild_id, user_id) VALUES (${guildId}, ${userId})`;
-		const rows =
-			await tx`SELECT balance FROM accounts WHERE guild_id=${guildId} AND user_id=${userId} FOR UPDATE`;
-		if (rows.length !== 1) throw new Error('Account could not be loaded.');
-		const current = moneyToCents(formatBalance(rows[0].balance));
-		const adjustment = moneyToCents(amount);
-		if (type === 'burn' && current < adjustment) throw new InsufficientBalanceError();
-		const next = type === 'mint' ? current + adjustment : current - adjustment;
-		await tx`UPDATE accounts SET balance=${centsToMoney(next)} WHERE guild_id=${guildId} AND user_id=${userId}`;
-		if (type === 'mint') {
-			await tx`INSERT INTO transactions (guild_id, sender_id, recipient_id, amount, transaction_type) VALUES (${guildId}, ${null}, ${userId}, ${amount}, 'mint')`;
-		} else {
-			await tx`INSERT INTO transactions (guild_id, sender_id, recipient_id, amount, transaction_type) VALUES (${guildId}, ${userId}, ${null}, ${amount}, 'burn')`;
-		}
-		return centsToMoney(next);
-	});
+	return db.begin(async (tx) => (await adjustBalanceInTransaction(tx, guildId, userId, amount, type)).balance);
+}
+
+export async function adjustBalanceInTransaction(
+	tx: TransactionSQL,
+	guildId: string,
+	userId: string,
+	amount: string,
+	type: BalanceAdjustmentType
+) {
+	await tx`INSERT IGNORE INTO accounts (guild_id, user_id) VALUES (${guildId}, ${userId})`;
+	const rows =
+		await tx`SELECT balance FROM accounts WHERE guild_id=${guildId} AND user_id=${userId} FOR UPDATE`;
+	if (rows.length !== 1) throw new Error('Account could not be loaded.');
+	const current = moneyToCents(formatBalance(rows[0].balance));
+	const adjustment = moneyToCents(amount);
+	if (type === 'burn' && current < adjustment) throw new InsufficientBalanceError();
+	const balance = centsToMoney(type === 'mint' ? current + adjustment : current - adjustment);
+	await tx`UPDATE accounts SET balance=${balance} WHERE guild_id=${guildId} AND user_id=${userId}`;
+	const ledger = await tx`
+		INSERT INTO transactions (guild_id, sender_id, recipient_id, amount, transaction_type)
+		VALUES (${guildId}, ${type === 'burn' ? userId : null}, ${type === 'mint' ? userId : null}, ${amount}, ${type})
+	`;
+	return { balance, ledgerId: String(ledger.lastInsertRowid) };
 }
 
 export async function transferBalance(

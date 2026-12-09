@@ -124,6 +124,9 @@
 		counterparty: string | null;
 		bettingPool: { id: string; title: string } | null;
 	}) {
+		const legacyPool = transaction.bettingPool
+			? `#${transaction.bettingPool.id} ${transaction.bettingPool.title}`
+			: '기존 TOKUN 베팅';
 		if (transaction.type === 'mint') return '관리자 발행';
 		if (transaction.type === 'burn') return '관리자 소각';
 		if (transaction.type === 'attendance') return '일일 출석 보상';
@@ -136,20 +139,20 @@
 		if (transaction.type === 'item_sale') return '아이템 판매';
 		if (transaction.type === 'redemption_burn') return '준비금 연계 소각';
 		if (transaction.type === 'bet_stake')
-			return `#${transaction.bettingPool?.id} ${transaction.bettingPool?.title} 베팅`;
+			return `${legacyPool} 베팅`;
 		if (transaction.type === 'bet_payout')
-			return `#${transaction.bettingPool?.id} ${transaction.bettingPool?.title} 당첨금`;
+			return `${legacyPool} 당첨금`;
 		if (transaction.type === 'bet_refund')
-			return `#${transaction.bettingPool?.id} ${transaction.bettingPool?.title} 환불`;
-		if (transaction.type === 'bet_fund') return `#${transaction.bettingPool?.id} 판 자금 충전`;
+			return `${legacyPool} 환불`;
+		if (transaction.type === 'bet_fund') return `${legacyPool} 판 자금 충전`;
 		if (transaction.type === 'bet_house_cover')
-			return `#${transaction.bettingPool?.id} 판 자금 자동 보충`;
+			return `${legacyPool} 판 자금 자동 보충`;
 		if (transaction.type === 'bet_house_refund')
-			return `#${transaction.bettingPool?.id} 남은 판 자금 반환`;
+			return `${legacyPool} 남은 판 자금 반환`;
 		if (transaction.type === 'bet_weighted')
 			return transaction.direction === 'credit'
-				? `#${transaction.bettingPool?.id} 가중치 정산 수령`
-				: `#${transaction.bettingPool?.id} 가중치 정산 지급`;
+				? `${legacyPool} 가중치 정산 수령`
+				: `${legacyPool} 가중치 정산 지급`;
 		return transaction.direction === 'credit'
 			? `${transaction.counterparty}님에게서 받음`
 			: `${transaction.counterparty}님에게 송금`;
@@ -465,8 +468,7 @@
 									<span>최장 연속 <b>{data.attendance.longestStreak}일</b></span>
 								</div>
 								<strong>{formatMoneyDisplay(data.attendance.reward)}</strong><span
-									>{selectedGuild.currencyUnit}</span
-								>
+									>{selectedGuild.currencyUnit} + {BigInt(data.attendance.fluerReward).toLocaleString('ko-KR')} ƒ</span>
 								<form method="POST" action={`?/attendance&guild=${selectedGuild.id}`}>
 									<input type="hidden" name="guildId" value={selectedGuild.id} />
 									<button disabled={data.attendance.claimed}
@@ -574,7 +576,7 @@
 
 				<a class="card betting-link" href={`/bets?guild=${selectedGuild.id}`}>
 					<div>
-						<p class="card-label">LIVE BETTING</p>
+						<p class="card-label">FLUER · CBP</p>
 						<h3>베팅 대시보드</h3>
 						<span>실시간 베팅 판을 확인하고 참가하세요.</span>
 					</div>

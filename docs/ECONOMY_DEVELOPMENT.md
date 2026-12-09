@@ -5,7 +5,8 @@ This document records the assumptions that must remain true as Mountain evolves.
 ## Architecture map
 
 - `src/lib/server/db/accounts.ts`: balances, transfers, mint/burn, ranking, supply, and ledger reads.
-- `src/lib/server/db/betting.ts`: betting pool escrow, staking, settlement, refund, and live views.
+- `src/lib/server/betting/`: CBP rounds, Fluer escrow, daily limits, and dashboard views.
+- `src/lib/server/economy/fluer/`: Fluer wallets, purchases, transfers, and supply.
 - `src/lib/server/db/attendance.ts`: Korean-date daily claims and atomic reward payments.
 - `src/lib/server/db/voice-activity.ts`: bucketed voice rewards and per-user daily caps.
 - `src/lib/server/db/monthly-burn.ts`: idempotent scheduled percentage burns and ledger writes.
@@ -43,7 +44,7 @@ remain exact.
 
 ## Ledger rules
 
-The `transactions` table is the source of transaction history. Every successful balance mutation
+The `transactions` table is the source of TOKUN transaction history. Every successful TOKUN balance mutation
 must insert exactly one row in the same database transaction as its balance update.
 
 | Operation       | `sender_id`  | `recipient_id` | `transaction_type`   |
@@ -66,16 +67,8 @@ must insert exactly one row in the same database transaction as its balance upda
 | Scheduled pay   | sender       | recipient      | `scheduled_transfer` |
 | Item use        | `NULL`       | rewarded user  | `item_use`           |
 
-Signed weighted settlement is owner-only and uses an integer weight for every pool member. The
-service centers all weights around their arithmetic mean, treating that mean as zero, so the raw
-weights do not need to sum to zero or contain negative values. It calculates each result as
-`(weight - mean) * unit amount`, rounds the total pot down to cents, and distributes leftover cents
-by fractional remainder and then user ID so credits and debits remain exactly equal and deterministic.
-It refunds any current stakes first, locks participant accounts in stable user-ID order, verifies
-all below-average balances, and transfers their debits to above-average participants. Each paired
-movement writes a `bet_weighted` ledger row, while
-`betting_weighted_results` preserves the complete per-user result for the settlement event. Any
-validation or balance failure rolls back the refunds and the entire settlement together.
+The TOKUN betting types above are retained for historical records and the cutover refunds.
+New CBP games record their Fluer debits and credits in `fluer_transactions`.
 
 ## Item inventory
 
@@ -128,71 +121,20 @@ Insufficient renewal balance cancels the subscription and removes the role. A mi
 disabled role product cancels its active subscriptions. Discord role changes happen outside the
 database transaction and failures must never leave an unrecorded balance mutation.
 
-## Reusable betting pools
+## Fluer and CBP betting
 
-Betting settlement and permanent closure are separate operations. After a pool is settled or
-refunded, reopening copies all entrants into `betting_pool_members`, deletes only the previous
-round's `betting_entries`, and resets the pool to `open`. Roster members remain visible with a zero
-current stake and can choose a team again. Never carry a prior round's stake into a new round.
-
-Permanent closure uses `status='archived'`, which normal web and Discord list queries omit.
-Archiving an open pool first refunds every current entry and records each `bet_refund` in the same
-database transaction, then archives the pool. Only the owner or a manage-guild administrator may
-reopen or archive it.
-
-`betting_pools.house_balance` is reusable table escrow for blackjack/baccarat-style payouts. Only
-the pool owner may fund it, individually refund a current entry, pay an entry at 2x, or permanently
-archive the pool. A 2x payout returns the participant's stake plus equal winnings. Consume winnings
-from `house_balance` first; if it is short, lock and debit only the shortage from the owner's guild
-account using `bet_house_cover`. The payout, cover, entry deletion, and balances belong to one DB
-transaction. Archiving refunds open entries and returns all remaining house escrow to the owner.
-Manage-guild permission must never override permanent archive ownership, and non-owners must not be
-shown its button.
-
-Betting rows also carry `betting_pool_id`. Money staked in an open pool is escrow, not burned, so
-total supply is account balances plus stakes in open pools. Settlement and refund must lock the
-pool row first; only an `open` pool can move money. The host may settle or refund, and a user with
-manage-guild permission may override for recovery. Settlement requires the winner to be a current
-participant. Refund restores every participant's cumulative stake exactly once.
-
-The betting web UI lives at `/bets` with one `/bets/[poolId]` detail page per pool. Quick betting
-accepts only `0.01`, `0.05`, `0.10`, `0.50`, `1.00`, `5.00`, `10.00`, `50.00`, `100.00`, and
-`500.00`; the action validates this allowlist on the server. Clients obtain a 30-second,
-single-use ticket after session and guild membership checks, then connect to `/ws/betting`. The
-ticket binds both `guild_id` and `user_id`; every incoming bet message must re-check stored guild
-access and current Discord membership. Quick-bet buttons send `place-bet` over that socket and the
-server responds with `bet-result` containing the committed balance, pool, events, and user stats so
-the initiating client does not issue a POST or reload. Pool creation uses `create-pool`, and every
-state-changing detail action (settlement, full or individual refund, funding, double payout,
-weighted settlement, reopening, and archive) uses `dashboard-action`. The server must re-check
-membership and the required owner/manage-guild permission for every message, execute the existing
-atomic database service, and respond with `create-result` or `action-result`. Other clients receive
-an invalidation event and refresh through the authorized HTTP API. Publish and send best-effort
-Discord notifications only after the money transaction commits, even if the initiating socket has
-already disconnected.
+See [Fluer and CBP](FLUER_CBP.md) for the protocol, commands, schema, and cutover procedure.
+The web dashboard receives invalidations over `/ws/betting` and submits mutations as authenticated
+HTTP actions. Both web and Discord use the same transactional betting service.
 
 Transaction-channel notifications are rendered as a single horizontal line. Callers may compose
 readable multiline templates, but `sendTransactionNotification` trims each line and joins them with
 ` · ` before sending so logs do not grow vertically in Discord.
 
-Production must start with `bun run start`/`server.ts`, not `build/index.js` directly, so WebSocket
-upgrades are handled and the Discord bot starts immediately without waiting for an HTTP request.
+Production starts with `bun run start` so the Bun server handles upgrades and starts the Discord bot
+without waiting for an HTTP request.
 
-Betting pool owners, winners, and participants must be displayed using their current guild nickname
-when available, then Discord global display name, then username. Keep the database username only as
-a fallback when Discord member lookup is unavailable.
-
-New pools use `betting_mode='team'` with options `A` and `B`; old pools remain `legacy`. A user may
-add stakes only to the first team they selected. Team settlement divides the complete escrow pot by
-each winning user's integer-cent share of the winning team's stake. Floor each payout first, then
-assign remaining cents in stable user-id order so payout ledger rows sum exactly to the pot. Reject
-settlement when the selected team has no stake. Store create, stake, settle, and refund activity in
-`betting_events` inside the same database transaction as the associated monetary operation.
-
-The pool detail response includes A/B totals, event feed, and authenticated-user statistics. The UI
-computes button-level estimated gross payout from the current pot, the selected team's total, the
-user's existing same-team stake, and the proposed additional stake using integer cents. Estimates
-are informational and the committed settlement remains authoritative.
+## Daily attendance
 
 Attendance rewards are configured per guild. `0.00` disables attendance; a positive reward must
 be at least `0.01`. Claims use the `Asia/Seoul` calendar date and the composite primary key

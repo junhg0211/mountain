@@ -1,28 +1,23 @@
-import { getSessionUser } from '$lib/server/auth';
-import { getDB } from '$lib/server/db';
-import { getBettingPool, getBettingPools } from '$lib/server/db/betting';
-import { getBettingPoolExtras } from '$lib/server/db/betting';
-import { error, json, type RequestHandler } from '@sveltejs/kit';
-import { getOrCreateBalance } from '$lib/server/db/accounts';
+import { json, error } from '@sveltejs/kit';
+import { webActor } from '$lib/server/betting/web';
+import { listSessions, sessionView } from '$lib/server/betting/view';
+import { CbpError } from '$lib/server/betting/storage';
+import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ cookies, params, url }) => {
-	const user = await getSessionUser(cookies);
-	if (!user) error(401, 'Authentication required.');
-	if (!params.guildId) error(400, 'Guild ID is required.');
-	const db = await getDB();
-	const membership = await db`
-		SELECT 1 FROM user_guilds WHERE user_id=${user.id} AND guild_id=${params.guildId} LIMIT 1
-	`;
-	if (membership.length !== 1) error(403, 'Guild access denied.');
-	const poolId = url.searchParams.get('pool');
-	if (poolId) {
-		const pool = await getBettingPool(params.guildId, poolId);
-		if (!pool) error(404, 'Betting pool not found.');
-		return json({
-			pool,
-			...(await getBettingPoolExtras(params.guildId, poolId, user.id)),
-			balance: await getOrCreateBalance(params.guildId, user.id)
-		});
+	const { guildId, userId } = await webActor(cookies, params.guildId);
+	const sessionId = url.searchParams.get('pool');
+	try {
+		return json(
+			sessionId
+				? await sessionView({ guildId, sessionId }, userId)
+				: { sessions: await listSessions(guildId) },
+			{ headers: { 'cache-control': 'private, no-store' } }
+		);
+	} catch (cause) {
+		if (cause instanceof CbpError && cause.code === 'not-found') error(404, 'Game not found.');
+		if (cause instanceof CbpError && cause.code === 'maintenance')
+			error(503, 'Legacy betting migration pending.');
+		throw cause;
 	}
-	return json({ pools: await getBettingPools(params.guildId) });
 };

@@ -27,6 +27,10 @@ preserves Discord's Activity Entry Point command when bulk-reloading slash comma
 
 ## Commands
 
+- `/fluer balance|buy|info|pay` manages a server-scoped Fluer wallet.
+- `/bet` manages Counter-based Betting Protocol games. The existing `/bets` dashboard shows the same
+  games, and [the Fluer guide](./docs/FLUER_CBP.md) covers the commands and TOKUN escrow cutover.
+
 - `/autopay list|create|cancel` (`/자동송금`, `/自動送金`) manages recurring transfers. A new
   transfer does not charge immediately; supported schedules are every N days, weekly, and monthly.
 - `/subscription list|join|cancel` (`/구독`, `/サブスク`) manages existing-role subscriptions.

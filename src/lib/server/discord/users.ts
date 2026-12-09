@@ -146,7 +146,7 @@ export async function getLiveGuildMembership(guildId: string, userId: string) {
 	for (const role of guild.roles) {
 		if (roleIds.has(role.id)) permissions |= BigInt(role.permissions);
 	}
-	return { isOwner: guild.owner_id === userId, permissions: permissions.toString() };
+	return { isOwner: guild.owner_id === userId, isBot: Boolean(member.user.bot), permissions: permissions.toString() };
 }
 
 export async function getGuildRoles(guildId: string): Promise<DiscordRole[]> {

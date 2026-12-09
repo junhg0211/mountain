@@ -1,0 +1,45 @@
+import { error, redirect, type Cookies } from '@sveltejs/kit';
+import { getSessionUser } from '../auth';
+import { getDB } from '../db';
+import { selectGuildContext } from '../guild-context';
+import { verifiedActor } from './interface';
+import { CbpError } from './storage';
+
+export async function webActor(cookies: Cookies, guildId: string) {
+	const user = await getSessionUser(cookies);
+	if (!user) redirect(303, '/login');
+	const db = await getDB();
+	const rows = await db`SELECT 1 FROM user_guilds WHERE guild_id=${guildId} AND user_id=${user.id}`;
+	if (!rows.length) error(403, '서버 접근 권한이 없습니다.');
+	try {
+		return await verifiedActor(guildId, user.id);
+	} catch (cause) {
+		if (cause instanceof CbpError && cause.code === 'membership')
+			error(403, '서버 접근 권한이 없습니다.');
+		throw cause;
+	}
+}
+
+export async function selectWebGuild(cookies: Cookies, requested: string | null) {
+	const user = await getSessionUser(cookies);
+	if (!user) redirect(303, '/login');
+	const db = await getDB();
+	const rows = await db`
+		SELECT guild_id, guild_name FROM user_guilds WHERE user_id=${user.id} ORDER BY guild_name
+	`;
+	const guilds = rows.map((row: { guild_id: string; guild_name: string }) => ({
+		id: String(row.guild_id),
+		name: row.guild_name
+	}));
+	return { guilds, guildId: selectGuildContext(cookies, requested, guilds) };
+}
+
+export function formText(form: FormData, key: string) {
+	const value = form.get(key);
+	return typeof value === 'string' ? value : '';
+}
+
+export function formInteger(form: FormData, key: string) {
+	const text = formText(form, key);
+	return /^\d{1,10}$/.test(text) ? Number(text) : NaN;
+}

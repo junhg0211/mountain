@@ -1,0 +1,538 @@
+import type { TransactionSQL } from 'bun';
+import { getDB } from '../db';
+import { getKoreanAttendanceDate } from '../economy/korean-date';
+import {
+	changeSupply,
+	FluerError,
+	lockPolicy,
+	moveFluer,
+	readWallet,
+	type FluerPolicy
+} from '../economy/fluer/wallet';
+import { MAX_FLUER } from '../economy/fluer/units';
+import { targetAmount, validateCondition } from './calculator';
+import { ACTIONS, actionCost, bettingFee, splitPot, type BettingAction } from './protocol';
+import {
+	assertCbpAvailable,
+	CbpError,
+	isOpenRound,
+	MAX_PLAYERS,
+	MAX_QUEUE_ENTRIES,
+	readCondition,
+	readDailyWager,
+	readLobby,
+	readParticipants,
+	readQueue,
+	readRound,
+	readSession,
+	recordAction,
+	recordWager,
+	type RoundKey,
+	type Row,
+	type SessionKey
+} from './storage';
+
+export interface Actor {
+	guildId: string;
+	userId: string;
+	canManage: boolean;
+}
+
+export type Mutation =
+	| { operation: 'join' | 'leave'; sequence: number }
+	| { operation: 'start'; version: number; eligibleUserIds: readonly string[] }
+	| { operation: 'act'; turn: string; action: BettingAction }
+	| { operation: 'result'; turn: string; winners: string[] }
+	| { operation: 'settle' | 'cancel'; turn: string }
+	| {
+			operation: 'queue-add' | 'queue-edit';
+			version: number;
+			entryId?: string;
+			base: string;
+			multiplier: string;
+			maxCounter: number;
+	  }
+	| {
+			operation: 'queue-delete' | 'queue-move';
+			version: number;
+			entryId: string;
+			position?: number;
+	  }
+	| { operation: 'dashboard'; channelId: string; messageId: string; locale: string };
+
+const validRequest = /^[\w-]{1,64}$/;
+const validSession = /^[a-f\d-]{36}$/;
+
+export function roundToken(sequence: number, revision: number) {
+	return `${sequence}:${revision}`;
+}
+
+async function readRequest(tx: TransactionSQL, guildId: string, requestId: string) {
+	const [prior] = await tx`
+		SELECT session_id, user_id, operation FROM cbp_requests
+		WHERE guild_id=${guildId} AND request_id=${requestId}
+	`;
+	return prior;
+}
+
+async function registerRequest(
+	tx: TransactionSQL,
+	key: SessionKey,
+	userId: string,
+	requestId: string,
+	operation: string
+) {
+	await tx`
+		INSERT INTO cbp_requests (guild_id, request_id, session_id, user_id, operation)
+		VALUES (${key.guildId}, ${requestId}, ${key.sessionId}, ${userId}, ${operation})
+	`;
+}
+
+async function sameRequest(
+	priorRequest: ReturnType<typeof readRequest>,
+	userId: string,
+	operation: string,
+	sessionId?: string
+) {
+	const prior = await priorRequest;
+	if (!prior) return null;
+	if (
+		prior.user_id !== userId ||
+		prior.operation !== operation ||
+		(sessionId && prior.session_id !== sessionId)
+	)
+		throw new CbpError('invalid');
+	return String(prior.session_id);
+}
+
+export async function createSession(actor: Actor, rawTitle: string, requestId: string) {
+	const { guildId, userId } = actor;
+	const title = rawTitle.trim();
+	if (!title || title.length > 80 || !validRequest.test(requestId)) throw new CbpError('invalid');
+	const db = await getDB();
+	return db.begin(async (tx) => {
+		await lockPolicy(tx, guildId);
+		await assertCbpAvailable(tx, guildId);
+		const prior = await sameRequest(readRequest(tx, guildId, requestId), userId, 'create');
+		if (prior) return prior;
+		const sessionId = crypto.randomUUID();
+		await tx`
+			INSERT INTO cbp_sessions (guild_id, id, owner_id, title) VALUES (${guildId}, ${sessionId}, ${userId}, ${title})
+		`;
+		await registerRequest(tx, { guildId, sessionId }, userId, requestId, 'create');
+		return sessionId;
+	});
+}
+
+export async function mutateSession(
+	actor: Actor,
+	sessionId: string,
+	requestId: string,
+	input: Mutation
+) {
+	if (!validRequest.test(requestId) || !validSession.test(sessionId)) throw new CbpError('invalid');
+	const { guildId, userId } = actor;
+	const db = await getDB();
+	return db.begin(async (tx) => {
+		// This lock also orders wallet and daily-limit writes across sessions in the guild.
+		const policy = await lockPolicy(tx, guildId);
+		await assertCbpAvailable(tx, guildId);
+		if (await sameRequest(readRequest(tx, guildId, requestId), userId, input.operation, sessionId))
+			return false;
+		const key = { guildId, sessionId };
+		const [session] = await readSession(tx, key, true);
+		if (!session) throw new CbpError('not-found');
+		const sequence = Number(session.round_sequence);
+		const roundKey = { ...key, sequence };
+		const round = await readRound(tx, roundKey);
+		const owner = session.owner_id === userId;
+		const active = isOpenRound(round);
+		const date = getKoreanAttendanceDate();
+
+		switch (input.operation) {
+			case 'join':
+			case 'leave': {
+				if (sequence !== input.sequence) throw new CbpError('stale');
+				if (active) throw new CbpError('state');
+				if (input.operation === 'join') {
+					const lobby = await readLobby(tx, key);
+					if (lobby.length >= MAX_PLAYERS && !lobby.some((row: Row) => row.user_id === userId))
+						throw new CbpError('lobby');
+					await tx`
+						INSERT IGNORE INTO cbp_lobby (guild_id, session_id, user_id) VALUES (${guildId}, ${sessionId}, ${userId})
+					`;
+				} else {
+					await tx`
+						DELETE FROM cbp_lobby WHERE guild_id=${guildId} AND session_id=${sessionId} AND user_id=${userId}
+					`;
+				}
+				break;
+			}
+			case 'queue-add':
+			case 'queue-edit':
+			case 'queue-delete':
+			case 'queue-move':
+				if (!owner) throw new CbpError('permission');
+				if (Number(session.version) !== input.version) throw new CbpError('stale');
+				await changeQueue(tx, key, active ? String(round?.queue_id) : '', policy, input);
+				break;
+			case 'start':
+				if (!owner && !actor.canManage) throw new CbpError('permission');
+				if (Number(session.version) !== input.version) throw new CbpError('stale');
+				if (active) throw new CbpError('state');
+				await startRound(
+					tx,
+					{ ...key, sequence: sequence + 1 },
+					userId,
+					requestId,
+					policy,
+					input.eligibleUserIds,
+					date
+				);
+				break;
+			case 'act':
+				assertRoundToken(roundKey, round, input.turn);
+				await playTurn(tx, roundKey, round, userId, requestId, policy, input.action, date);
+				break;
+			case 'result':
+			case 'settle':
+			case 'cancel':
+				if (!owner && !actor.canManage) throw new CbpError('permission');
+				assertRoundToken(roundKey, round, input.turn);
+				await processResult(tx, roundKey, round, userId, requestId, input, policy);
+				break;
+			case 'dashboard':
+				if (!owner && !actor.canManage) throw new CbpError('permission');
+				if (!/^\d{17,20}$/.test(input.channelId) || !/^\d{17,20}$/.test(input.messageId))
+					throw new CbpError('invalid');
+				await tx`
+					UPDATE cbp_sessions SET channel_id=${input.channelId}, dashboard_message_id=${input.messageId},
+						dashboard_locale=${input.locale}
+					WHERE guild_id=${guildId} AND id=${sessionId}
+				`;
+				await registerRequest(tx, key, userId, requestId, input.operation);
+				return true;
+		}
+		await tx`UPDATE cbp_sessions SET version=version+1 WHERE guild_id=${guildId} AND id=${sessionId}`;
+		await registerRequest(tx, key, userId, requestId, input.operation);
+		return true;
+	});
+}
+
+function assertRoundToken(
+	key: RoundKey,
+	round: Row | undefined,
+	token: string
+): asserts round is Row {
+	if (!round || token !== roundToken(key.sequence, Number(round.revision)))
+		throw new CbpError('stale');
+}
+
+type QueueMutation = Extract<Mutation, { version: number; operation: `queue-${string}` }>;
+
+async function changeQueue(
+	tx: TransactionSQL,
+	key: SessionKey,
+	activeId: string,
+	policy: FluerPolicy,
+	input: QueueMutation
+) {
+	const { guildId, sessionId } = key;
+	const queue = (await readQueue(tx, key)) as Row[];
+	const activePosition = Number(queue.find((row) => row.id === activeId)?.position ?? 0);
+	const entries = queue.filter((row) => row.id !== activeId);
+	const index = entries.findIndex((row) => row.id === input.entryId);
+	if (input.operation !== 'queue-add' && index === -1) throw new CbpError('invalid');
+
+	if (input.operation === 'queue-add' || input.operation === 'queue-edit') {
+		const condition = validateCondition(
+			input.base.trim(),
+			input.multiplier.trim() || policy.defaultMultiplier,
+			input.maxCounter
+		);
+		if (!condition) throw new CbpError('invalid');
+		const { baseAmount, multiplier, maxCounter } = condition;
+		if (input.operation === 'queue-edit') {
+			await tx`
+				UPDATE cbp_queue SET base_amount=${baseAmount}, multiplier=${multiplier}, max_counter=${maxCounter}
+				WHERE guild_id=${guildId} AND session_id=${sessionId} AND id=${input.entryId!}
+			`;
+			return;
+		}
+		if (entries.length >= MAX_QUEUE_ENTRIES) throw new CbpError('invalid');
+		const position = Number(queue.at(-1)?.position ?? 0) + 1;
+		await tx`
+			INSERT INTO cbp_queue (guild_id, session_id, id, position, base_amount, multiplier, max_counter)
+			VALUES (${guildId}, ${sessionId}, ${crypto.randomUUID()}, ${position}, ${baseAmount}, ${multiplier}, ${maxCounter})
+		`;
+		return;
+	}
+
+	if (input.operation === 'queue-delete') {
+		await tx`DELETE FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${sessionId} AND id=${input.entryId!}`;
+		return;
+	}
+	const position = ('position' in input ? input.position : 0) ?? 0;
+	if (!Number.isInteger(position) || position < 1 || position > entries.length)
+		throw new CbpError('invalid');
+	const [moving] = entries.splice(index, 1);
+	entries.splice(position - 1, 0, moving);
+	await tx`
+		UPDATE cbp_queue SET position=position+${Number(queue.at(-1)?.position ?? 0) + entries.length}
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND id<>${activeId}
+	`;
+	for (const [offset, entry] of entries.entries()) {
+		await tx`UPDATE cbp_queue SET position=${activePosition + offset + 1}
+			WHERE guild_id=${guildId} AND session_id=${sessionId} AND id=${String(entry.id)}`;
+	}
+}
+
+async function startRound(
+	tx: TransactionSQL,
+	key: RoundKey,
+	actorId: string,
+	requestId: string,
+	policy: FluerPolicy,
+	eligibleIds: readonly string[],
+	date: string
+) {
+	const { guildId, sessionId, sequence } = key;
+	const [entry] = await readQueue(tx, key);
+	const lobby = await readLobby(tx, key);
+	const players: string[] = lobby
+		.map((row: Row) => String(row.user_id))
+		.filter((id: string) => eligibleIds.includes(id));
+	if (!entry || players.length < 2) throw new CbpError('lobby');
+	const { baseAmount, multiplier, maxCounter } = readCondition(entry);
+	const stake = BigInt(baseAmount);
+	const pot = stake * BigInt(players.length);
+	if (pot > MAX_FLUER) throw new FluerError('range');
+	await tx`
+		INSERT INTO cbp_rounds (guild_id, session_id, sequence, queue_id, base_amount, multiplier,
+			max_counter, pot, turn_user_id, status)
+		VALUES (${guildId}, ${sessionId}, ${sequence}, ${String(entry.id)}, ${baseAmount}, ${multiplier},
+			${maxCounter}, ${String(pot)}, ${players[0]}, 'BETTING')
+	`;
+	for (const userId of players) {
+		await recordWager(tx, key, policy, userId, stake, date, requestId);
+		await tx`
+			INSERT INTO cbp_participants (guild_id, session_id, sequence, user_id, committed_amount)
+			VALUES (${guildId}, ${sessionId}, ${sequence}, ${userId}, ${baseAmount})
+		`;
+		await recordAction(tx, key, userId, 'BASE', 0, 0, stake, date, requestId);
+	}
+	await tx`DELETE FROM cbp_lobby WHERE guild_id=${guildId} AND session_id=${sessionId}`;
+	await tx`UPDATE cbp_sessions SET round_sequence=${sequence} WHERE guild_id=${guildId} AND id=${sessionId}`;
+	await recordAction(tx, key, actorId, 'START', 0, 0, 0n, null, requestId);
+}
+
+async function playTurn(
+	tx: TransactionSQL,
+	key: RoundKey,
+	round: Row,
+	userId: string,
+	requestId: string,
+	policy: FluerPolicy,
+	action: BettingAction,
+	date: string
+) {
+	const { guildId, sessionId, sequence } = key;
+	if (round.status !== 'BETTING') throw new CbpError('state');
+	if (round.turn_user_id !== userId || !ACTIONS.includes(action)) throw new CbpError('turn');
+	const players = (await readParticipants(tx, key)) as Row[];
+	const player = players.find((row) => row.user_id === userId);
+	if (!player || Number(player.folded) || Number(player.all_in) || !Number(player.pending_action))
+		throw new CbpError('turn');
+
+	const counter = Number(round.counter);
+	const committed = BigInt(String(player.committed_amount));
+	const condition = readCondition(round);
+	const allIn = action === 'ALL_IN';
+	let spendable = 0n;
+	if (allIn) {
+		const balance = await readWallet(tx, guildId, userId);
+		const allowance = policy.dailyWagerLimit - (await readDailyWager(tx, guildId, userId, date));
+		spendable = balance < allowance ? balance : allowance;
+	}
+	const cost = actionCost(condition, counter, committed, action, spendable);
+	if (!cost) throw new CbpError(allIn ? 'state' : 'counter');
+	const { counter: nextCounter, additional } = cost;
+	const pot = BigInt(String(round.pot)) + additional;
+	if (pot > MAX_FLUER) throw new FluerError('range');
+	const revision = Number(round.revision) + 1;
+	await recordWager(tx, key, policy, userId, additional, date, requestId);
+	const acceptedCounter =
+		action === 'FOLD' || committed + additional < targetAmount(condition, nextCounter)
+			? Number(player.committed_counter)
+			: nextCounter;
+	const folded = action === 'FOLD';
+	if (nextCounter > counter) {
+		await tx`
+			UPDATE cbp_participants SET pending_action=TRUE WHERE guild_id=${guildId}
+			AND session_id=${sessionId} AND sequence=${sequence} AND folded=FALSE AND all_in=FALSE AND user_id<>${userId}
+		`;
+		for (const other of players)
+			if (!Number(other.folded) && !Number(other.all_in)) other.pending_action = 1;
+	}
+	player.folded = Number(folded);
+	player.pending_action = 0;
+	await tx`
+		UPDATE cbp_participants SET folded=${folded}, all_in=${allIn}, pending_action=FALSE, last_action=${action},
+			last_acted_revision=${revision}, committed_amount=${String(committed + additional)},
+			committed_counter=${acceptedCounter}
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
+	`;
+	const eligible = players.filter((other) => !Number(other.folded));
+	const waiting = eligible.filter((other) => Number(other.pending_action));
+	const nextPlayer =
+		eligible.length > 1
+			? (waiting.find((other) => String(other.user_id) > userId) ?? waiting[0])
+			: undefined;
+	await tx`
+		UPDATE cbp_rounds SET counter=${nextCounter}, pot=${String(pot)}, revision=${revision},
+			turn_user_id=${nextPlayer ? String(nextPlayer.user_id) : null},
+			status=${nextPlayer ? 'BETTING' : 'BETTING_CLOSED'}
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+	`;
+	await recordAction(
+		tx,
+		key,
+		userId,
+		action,
+		counter,
+		nextCounter,
+		additional,
+		additional ? date : null,
+		requestId
+	);
+}
+
+type ResultMutation = Extract<Mutation, { operation: 'result' | 'settle' | 'cancel' }>;
+
+async function processResult(
+	tx: TransactionSQL,
+	key: RoundKey,
+	round: Row,
+	userId: string,
+	requestId: string,
+	input: ResultMutation,
+	policy: FluerPolicy
+) {
+	const { guildId, sessionId, sequence } = key;
+	const players = (await readParticipants(tx, key)) as Row[];
+	const pot = BigInt(String(round.pot));
+	let status: string;
+	let fee = BigInt(String(round.fee));
+	if (input.operation === 'result') {
+		if (round.status !== 'BETTING_CLOSED' && round.status !== 'SETTLEMENT_PENDING')
+			throw new CbpError('state');
+		const eligible = new Set(
+			players.filter((player) => !Number(player.folded)).map((player) => player.user_id)
+		);
+		const winners = [...new Set(input.winners)];
+		if (!winners.length || winners.some((winner) => !eligible.has(winner)))
+			throw new CbpError('invalid');
+		await tx`
+			UPDATE cbp_participants SET payout=NULL WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+		`;
+		fee = bettingFee(pot);
+		for (const winner of splitPot(pot - fee, winners)) {
+			await tx`
+				UPDATE cbp_participants SET payout=${String(winner.amount)}
+				WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${winner.userId}
+			`;
+		}
+		status = 'SETTLEMENT_PENDING';
+	} else {
+		if (!isOpenRound(round)) throw new CbpError('state');
+		const ref = `${sessionId}:${sequence}`;
+		if (input.operation === 'settle') {
+			if (round.status !== 'SETTLEMENT_PENDING') throw new CbpError('state');
+			const winners = players.filter((player) => player.payout !== null);
+			if (
+				!winners.length ||
+				winners.reduce((sum, player) => sum + BigInt(String(player.payout)), 0n) + fee !== pot
+			)
+				throw new Error('CBP payout total differs from escrow.');
+			for (const winner of winners)
+				await moveFluer(
+					tx,
+					guildId,
+					String(winner.user_id),
+					BigInt(String(winner.payout)),
+					'PAYOUT',
+					ref
+				);
+			if (fee) {
+				await changeSupply(tx, guildId, policy, -fee);
+				await recordAction(
+					tx,
+					key,
+					userId,
+					'FEE',
+					Number(round.counter),
+					Number(round.counter),
+					fee,
+					null,
+					requestId
+				);
+			}
+			status = 'SETTLED';
+		} else {
+			const committed = players.reduce(
+				(sum, player) => sum + BigInt(String(player.committed_amount)),
+				0n
+			);
+			if (committed !== pot) throw new Error('CBP stake total differs from escrow.');
+			for (const player of players)
+				await moveFluer(
+					tx,
+					guildId,
+					String(player.user_id),
+					BigInt(String(player.committed_amount)),
+					'REFUND',
+					ref
+				);
+			const dates = await tx`
+				SELECT user_id, DATE_FORMAT(wager_date, '%Y-%m-%d') AS date,
+					CAST(SUM(additional_amount) AS CHAR) AS amount
+				FROM cbp_actions WHERE guild_id=${guildId} AND session_id=${sessionId}
+					AND sequence=${sequence} AND wager_date IS NOT NULL
+				GROUP BY user_id, wager_date
+			`;
+			for (const debit of dates as Row[]) {
+				const amount = String(debit.amount);
+				const updated = await tx`
+					UPDATE cbp_daily_wagers SET total=total-CAST(${amount} AS UNSIGNED)
+					WHERE guild_id=${guildId} AND user_id=${String(debit.user_id)} AND wager_date=${String(debit.date)}
+						AND total>=CAST(${amount} AS UNSIGNED)
+				`;
+				if (Number(updated.affectedRows) !== 1)
+					throw new Error('CBP wager total differs from recorded debits.');
+			}
+			fee = 0n;
+			await tx`UPDATE cbp_participants SET payout=NULL WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
+			status = 'CANCELLED';
+		}
+		await tx`
+			DELETE FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${sessionId} AND id=${String(round.queue_id)}
+		`;
+	}
+	const terminal = status === 'SETTLED' || status === 'CANCELLED';
+	await tx`
+		UPDATE cbp_rounds SET status=${status}, revision=revision+1, turn_user_id=NULL,
+			pot=${terminal ? '0' : String(pot)}, fee=${String(fee)}, settled_at=CASE WHEN ${terminal} THEN CURRENT_TIMESTAMP ELSE NULL END
+		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+	`;
+	await recordAction(
+		tx,
+		key,
+		userId,
+		input.operation.toUpperCase(),
+		Number(round.counter),
+		Number(round.counter),
+		0n,
+		null,
+		requestId
+	);
+}

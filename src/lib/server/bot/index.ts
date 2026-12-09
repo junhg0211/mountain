@@ -20,7 +20,8 @@ import attendance from './commands/economy/attendance';
 import lottery from './commands/economy/lottery';
 import { startLotteryScheduler, stopLotteryScheduler } from './lottery';
 import balance from './commands/economy/balance';
-import bet from './commands/economy/bet';
+import bet, { handleCbpButton } from './commands/economy/bet';
+import fluer, { handleFluerButton } from './commands/economy/fluer';
 import pay from './commands/economy/pay';
 import autopay from './commands/economy/autopay';
 import subscription from './commands/economy/subscription';
@@ -122,6 +123,7 @@ const commands = new Map<string, Command>([
 	[lottery.data.name, lottery],
 	[balance.data.name, balance],
 	[bet.data.name, bet],
+	[fluer.data.name, fluer],
 	[pay.data.name, pay],
 	[autopay.data.name, autopay],
 	[subscription.data.name, subscription],
@@ -244,11 +246,19 @@ function bindInteractionHandler(client: Client) {
 	client.on(Events.InteractionCreate, async (interaction) => {
 		if (interaction.isModalSubmit() && (await handleCryptModal(interaction))) return;
 		try {
-			if (interaction.isButton() && (await handleMemoryButton(interaction))) return;
+			if (interaction.isButton()) {
+				if (await handleCbpButton(interaction)) return;
+				if (await handleFluerButton(interaction)) return;
+				if (await handleMemoryButton(interaction)) return;
+			}
 			if (interaction.isModalSubmit() && (await handleMemoryModal(interaction))) return;
 		} catch (error) {
-			console.error('Memory interaction failed:', error);
-			const content = '기록 요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+			console.error('Component interaction failed:', error);
+			const content = {
+				en: 'The request failed. Try again shortly.',
+				ko: '요청을 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+				ja: '操作を完了できませんでした。しばらくしてからお試しください。'
+			}[getLanguage(interaction.locale)];
 			if (interaction.isRepliable()) {
 				if (interaction.replied || interaction.deferred)
 					await interaction.followUp({ content, flags: MessageFlags.Ephemeral });

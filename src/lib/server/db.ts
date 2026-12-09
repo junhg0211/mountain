@@ -1,5 +1,6 @@
 import { SQL } from 'bun';
 import dotenv from 'dotenv';
+import { CBP_TABLES } from './db/cbp-schema';
 
 dotenv.config();
 
@@ -780,6 +781,7 @@ async function initializeDatabase(): Promise<SQL> {
 			await connection`SELECT 1 FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=${databaseName} AND TRIGGER_NAME='accounts_lottery_fund_guard'`;
 		if (!guards.length) await connection.unsafe(LOTTERY_ACCOUNT_GUARD);
 		for (const statement of REPAIRS) await connection.unsafe(statement);
+		for (const statement of CBP_TABLES) await connection.unsafe(statement);
 		await repairItemUseForeignKey(connection, databaseName);
 		await repairExchangeRateHistoryTrigger(connection, databaseName);
 		return connection;
