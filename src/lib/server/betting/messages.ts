@@ -98,11 +98,6 @@ export function errorMessage(error: unknown, language: Language): string | null 
 			'최대 카운터를 초과합니다.',
 			'最大カウンターを超えます。'
 		),
-		'wager-limit': t(
-			'Daily wager limit exceeded.',
-			'일일 베팅 한도를 초과합니다.',
-			'一日のベット上限を超えます。'
-		),
 		lobby: t(
 			'Check the participant count and the condition queue.',
 			'참가자 수와 조건 대기열을 확인해 주세요.',

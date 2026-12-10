@@ -91,20 +91,12 @@
 						<dd><FluerAmount value={data.personal.wagered} /></dd>
 					</div>
 					<div class="metric">
-						<dt>남은 일일 한도</dt>
-						<dd><FluerAmount value={data.personal.allowance} /></dd>
-					</div>
-					<div class="metric">
 						<dt>구매율</dt>
 						<dd><FluerAmount value={data.personal.purchaseRate} perTokun /></dd>
 					</div>
 				</dl>
 
 				<div class="wallet-policy">
-					<p>
-						일일 베팅 한도 <strong><FluerAmount value={data.personal.dailyLimit} /></strong>
-						<span class="policy-note">한국 시간 기준</span>
-					</p>
 					<p>출석 보상 <strong><FluerAmount value={data.personal.attendanceReward} /></strong></p>
 					{#if data.personal.purchaseLimit !== null}
 						<p>

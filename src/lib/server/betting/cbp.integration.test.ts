@@ -10,7 +10,7 @@ import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
 import { migrateLegacyBetting } from './legacy-migration';
 import { createSession, expireTurn, mutateSession, type Actor, type Mutation } from './service';
 import { listSessions, sessionView } from './view';
-import { readDailyWager, readRound, readSession, type RoundKey } from './storage';
+import { readDailyWager, readRound, type RoundKey } from './storage';
 
 const integration = process.env.RUN_CBP_DB_TESTS === '1' ? test : test.skip;
 
@@ -225,7 +225,7 @@ integration(
 );
 
 integration(
-	'FIFO snapshots, cross-game limits, cross-midnight refunds and exact 64-bit values',
+	'FIFO snapshots, uncapped cross-game wagers, cross-midnight refunds and exact 64-bit values',
 	async () => {
 		const {
 			db,
@@ -235,20 +235,14 @@ integration(
 		for (const player of [a, b])
 			await adjustFluer(guildId, player.userId, a.userId, 9_007_199_254_740_993n);
 		expect(await readWallet(db, guildId, a.userId)).toBe(9_007_199_254_740_993n);
-		const one = await setupGame(a, [a, b], '450000', '1.5');
+		const first = await setupGame(a, [a, b], '450000', '1.5');
 		const two = await setupGame(a, [a, b], '450000');
 		const three = await setupGame(a, [a, b], '450000');
 		try {
 			setSystemTime(new Date('2026-12-01T14:59:59Z'));
 			expect(getKoreanAttendanceDate()).toBe('2026-12-01');
-			const results = await Promise.allSettled([one.start(), two.start(), three.start()]);
-			expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
-			expect(await readDailyWager(db, guildId, a.userId)).toBe(900_000n);
-			const games = [one, two, three];
-			const first = games[results.findIndex((result) => result.status === 'fulfilled')];
-			const failed = games[results.findIndex((result) => result.status === 'rejected')];
-			const [unstarted] = await readSession(db, { guildId, sessionId: failed.sessionId });
-			expect(unstarted.round_sequence).toBe(0);
+			await Promise.all([first.start(), two.start(), three.start()]);
+			expect(await readDailyWager(db, guildId, a.userId)).toBe(1_350_000n);
 			const key = { guildId, sessionId: first.sessionId, sequence: 1 };
 			const [active] =
 				await db`SELECT id FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${first.sessionId}`;
@@ -285,20 +279,16 @@ integration(
 				position: 1
 			});
 
-			await expect(
-				run(a, first.sessionId, { operation: 'act', turn: '1:0', action: 'JUMP' })
-			).rejects.toThrow('wager-limit');
 			setSystemTime(new Date('2026-12-01T15:00:01Z'));
 			expect(getKoreanAttendanceDate()).toBe('2026-12-02');
 			await run(a, first.sessionId, { operation: 'act', turn: '1:0', action: 'JUMP' });
-			const secondDayWager = await readDailyWager(db, guildId, a.userId);
-			expect(secondDayWager === 225_000n || secondDayWager === 450_000n).toBe(true);
+			expect(await readDailyWager(db, guildId, a.userId)).toBe(225_000n);
 			await run(a, first.sessionId, { operation: 'cancel', turn: '1:1' });
 			expect(await readDailyWager(db, guildId, a.userId)).toBe(0n);
-			expect(await readDailyWager(db, guildId, a.userId, '2026-12-01')).toBe(450_000n);
-			expect(await readDailyWager(db, guildId, b.userId, '2026-12-01')).toBe(450_000n);
-			expect(await readWallet(db, guildId, a.userId)).toBe(9_007_199_254_290_993n);
-			expect(await readWallet(db, guildId, b.userId)).toBe(9_007_199_254_290_993n);
+			expect(await readDailyWager(db, guildId, a.userId, '2026-12-01')).toBe(900_000n);
+			expect(await readDailyWager(db, guildId, b.userId, '2026-12-01')).toBe(900_000n);
+			expect(await readWallet(db, guildId, a.userId)).toBe(9_007_199_253_840_993n);
+			expect(await readWallet(db, guildId, b.userId)).toBe(9_007_199_253_840_993n);
 			expect(await readRound(db, key)).toMatchObject({ status: 'CANCELLED', pot: '0', fee: '0' });
 			const queue =
 				await db`SELECT id FROM cbp_queue WHERE guild_id=${guildId} AND session_id=${first.sessionId} ORDER BY position`;
@@ -312,14 +302,15 @@ integration(
 );
 
 integration(
-	'all calls close betting and a short all-in respects the remaining daily limit',
+	'matching calls advance betting and a short all-in uses the remaining wallet balance',
 	async () => {
 		const {
 			db,
 			guildId,
 			actors: [a, b]
 		} = await fixture();
-		for (const player of [a, b]) await adjustFluer(guildId, player.userId, a.userId, 10_000n);
+		await adjustFluer(guildId, a.userId, a.userId, 10_000n);
+		await adjustFluer(guildId, b.userId, a.userId, 230n);
 		const normal = await setupGame(a, [a, b], '100', '1.5');
 		await normal.start();
 		await run(a, normal.sessionId, { operation: 'act', turn: '1:0', action: 'UP' });
@@ -332,18 +323,17 @@ integration(
 			counter: 1
 		});
 		expect(await readDailyWager(db, guildId, b.userId)).toBe(120n);
-		expect(await readWallet(db, guildId, b.userId)).toBe(9_880n);
+		expect(await readWallet(db, guildId, b.userId)).toBe(110n);
 
 		const short = await setupGame(a, [a, b], '100', '2');
 		await short.start();
 		await run(a, short.sessionId, { operation: 'act', turn: '1:0', action: 'JUMP' });
-		await db`UPDATE fluer_policy SET daily_wager_limit=230 WHERE guild_id=${guildId}`;
 		await expect(
 			run(b, short.sessionId, { operation: 'act', turn: '1:1', action: 'CALL' })
-		).rejects.toThrow('wager-limit');
+		).rejects.toThrow('balance');
 		await run(b, short.sessionId, { operation: 'act', turn: '1:1', action: 'ALL_IN' });
 		expect(await readDailyWager(db, guildId, b.userId)).toBe(230n);
-		expect(await readWallet(db, guildId, b.userId)).toBe(9_770n);
+		expect(await readWallet(db, guildId, b.userId)).toBe(0n);
 		expect(await readRound(db, { guildId, sessionId: short.sessionId, sequence: 1 })).toMatchObject(
 			{
 				status: 'BETTING_CLOSED',

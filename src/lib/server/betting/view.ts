@@ -42,13 +42,10 @@ async function fluerDetails(
 	const date = getKoreanAttendanceDate();
 	const balance = await readWallet(db, guildId, userId);
 	const wagered = await readDailyWager(db, guildId, userId, date);
-	const allowance = policy.dailyWagerLimit > wagered ? policy.dailyWagerLimit - wagered : 0n;
 	return {
 		balance: String(balance),
 		wagered: String(wagered),
-		allowance: String(allowance),
 		date,
-		dailyLimit: String(policy.dailyWagerLimit),
 		purchaseLimit: policy.dailyPurchaseLimit?.toString() ?? null,
 		purchaseRate: String(policy.purchaseRate),
 		rateUpdatedAt: policy.rateUpdatedAt,
@@ -244,17 +241,14 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		const turn = round?.status === 'BETTING' && round.turnUserId === userId;
 		const fluer = userId ? await fluerDetails(tx, guildId, userId) : null;
 		const balance = BigInt(fluer?.balance ?? 0);
-		const allowance = BigInt(fluer?.allowance ?? 0);
-		const spendable = balance < allowance ? balance : allowance;
 		const actions = ACTIONS.map((action) => {
-			const cost =
-				round && actionCost(round.condition, round.counter, committed, action, spendable);
+			const cost = round && actionCost(round.condition, round.counter, committed, action, balance);
 			const additional = cost?.additional;
 			const eligible = Boolean(
 				turn &&
 				fluer &&
 				cost &&
-				cost.additional <= spendable &&
+				cost.additional <= balance &&
 				BigInt(round!.pot) + cost.additional <= MAX_FLUER
 			);
 			return { action, additional: additional?.toString() ?? null, eligible };

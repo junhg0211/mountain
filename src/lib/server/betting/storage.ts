@@ -1,6 +1,6 @@
 import type { SQL, TransactionSQL } from 'bun';
 import { getKoreanAttendanceDate } from '../economy/korean-date';
-import { moveFluer, type FluerPolicy } from '../economy/fluer/wallet';
+import { moveFluer } from '../economy/fluer/wallet';
 import { upMultiplier, type BettingCondition } from './calculator';
 
 export const MAX_PLAYERS = 20;
@@ -24,7 +24,6 @@ export type CbpErrorCode =
 	| 'turn'
 	| 'timeout'
 	| 'counter'
-	| 'wager-limit'
 	| 'lobby'
 	| 'membership';
 
@@ -179,7 +178,6 @@ export async function readDailyWager(
 export async function recordWager(
 	tx: TransactionSQL,
 	key: RoundKey,
-	policy: FluerPolicy,
 	userId: string,
 	amount: bigint,
 	date: string,
@@ -187,7 +185,6 @@ export async function recordWager(
 ) {
 	if (!amount) return;
 	const total = (await readDailyWager(tx, key.guildId, userId, date)) + amount;
-	if (total > policy.dailyWagerLimit) throw new CbpError('wager-limit');
 	await moveFluer(
 		tx,
 		key.guildId,

@@ -27,9 +27,9 @@ const data = describe(
 			c,
 			['balance', '잔액', '残高'],
 			[
-				'View your Fluer balance and wager limit.',
-				'내 Fluer 잔액과 베팅 한도 확인.',
-				'Fluer残高とベット上限を表示します。'
+				'View your Fluer balance and today’s wagers.',
+				'내 Fluer 잔액과 오늘 베팅액 확인.',
+				'Fluer残高と今日のベット額を表示します。'
 			]
 		)
 	)
@@ -142,13 +142,13 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		const wallet = await fluerOverview(guildId, userId);
 		const lines = [
 			`${t('Balance', '잔액', '残高')} ${wallet.balance} ƒ`,
-			`${t('Wagered today / remaining', '오늘 베팅액 / 남은 한도', '今日のベット額 / 残り上限')} ${wallet.wagered} / ${wallet.allowance} ƒ · ${wallet.date} KST`
+			`${t('Wagered today', '오늘 베팅액', '今日のベット額')} ${wallet.wagered} ƒ · ${wallet.date} KST`
 		];
 		if (command === 'info') {
 			lines.push(
 				`${t('Purchase rate', '구매율', '購入率')} ${wallet.purchaseRate} ƒ/TOKUN · ${wallet.rateUpdatedAt}`,
 				`${t('Purchase lot', '구매 단위', '購入単位')} ${wallet.purchasePrice} TOKUN → ${wallet.purchaseQuantity} ƒ`,
-				`${t('Attendance / daily wager limit', '출석 / 일일 베팅 한도', '出席 / 一日のベット上限')} ${wallet.attendanceReward} / ${wallet.dailyLimit} ƒ`,
+				`${t('Attendance reward', '출석 보상', '出席報酬')} ${wallet.attendanceReward} ƒ`,
 				`${t('Supply / minted / burned', '유통 / 발행 / 소각', '流通 / 発行 / 焼却')} ${wallet.totalSupply} / ${wallet.totalMinted} / ${wallet.totalBurned} ƒ`,
 				t(
 					'Settlements burn 5% of escrow. Conversion back is unavailable.',

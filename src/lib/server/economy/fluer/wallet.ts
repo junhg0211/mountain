@@ -16,7 +16,6 @@ export interface FluerPolicy extends FluerSupply {
 	purchaseQuantity: bigint;
 	purchaseEnabled: boolean;
 	dailyPurchaseLimit: bigint | null;
-	dailyWagerLimit: bigint;
 	defaultMultiplier: string;
 }
 
@@ -29,7 +28,7 @@ export async function readPolicy(db: SQL, guildId: string, lock = false): Promis
 		`SELECT CAST(attendance_reward AS CHAR) AS attendance_reward,
 			CAST(purchase_quantity AS CHAR) AS purchase_quantity, purchase_enabled,
 			CAST(daily_purchase_limit AS CHAR) AS daily_purchase_limit,
-			CAST(daily_wager_limit AS CHAR) AS daily_wager_limit, default_multiplier,
+			default_multiplier,
 			rate_updated_at,
 			CAST(total_minted AS CHAR) AS total_minted, CAST(total_burned AS CHAR) AS total_burned
 		FROM fluer_policy WHERE guild_id=? ${lock ? 'FOR UPDATE' : ''}`,
@@ -44,7 +43,6 @@ export async function readPolicy(db: SQL, guildId: string, lock = false): Promis
 		purchaseEnabled: Number(row.purchase_enabled) === 1,
 		dailyPurchaseLimit:
 			row.daily_purchase_limit === null ? null : BigInt(String(row.daily_purchase_limit)),
-		dailyWagerLimit: BigInt(String(row.daily_wager_limit)),
 		defaultMultiplier: String(row.default_multiplier),
 		purchaseRate: PURCHASE_RATE,
 		rateUpdatedAt: new Date(row.rate_updated_at as Date | string).toISOString(),

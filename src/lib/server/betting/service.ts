@@ -30,7 +30,6 @@ import {
 	MAX_QUEUE_ENTRIES,
 	nextRoundCondition,
 	readCondition,
-	readDailyWager,
 	readLobby,
 	readParticipants,
 	readQueue,
@@ -164,7 +163,7 @@ async function runMutation(
 	const { guildId, userId } = actor;
 	const db = await getDB();
 	return db.begin(async (tx) => {
-		// This lock also orders wallet and daily-limit writes across sessions in the guild.
+		// This lock also orders wallet and wager accounting across sessions in the guild.
 		const policy = await lockPolicy(tx, guildId);
 		await assertCbpAvailable(tx, guildId);
 		if (await sameRequest(readRequest(tx, guildId, requestId), userId, input.operation, sessionId))
@@ -224,7 +223,6 @@ async function runMutation(
 					{ ...key, sequence: sequence + 1 },
 					userId,
 					requestId,
-					policy,
 					input.eligibleUserIds,
 					date,
 					round
@@ -377,7 +375,6 @@ async function startRound(
 	key: RoundKey,
 	actorId: string,
 	requestId: string,
-	policy: FluerPolicy,
 	eligibleIds: readonly string[],
 	date: string,
 	lastRound: Row | undefined
@@ -408,7 +405,7 @@ async function startRound(
 	`;
 	// The first BASE action preserves the opener even if the round ends before anyone acts.
 	for (const userId of turnOrder) {
-		await recordWager(tx, key, policy, userId, stake, date, requestId);
+		await recordWager(tx, key, userId, stake, date, requestId);
 		await tx`
 			INSERT INTO cbp_participants (guild_id, session_id, sequence, user_id, committed_amount)
 			VALUES (${guildId}, ${sessionId}, ${sequence}, ${userId}, ${baseAmount})
@@ -443,19 +440,14 @@ async function playTurn(
 	const committed = BigInt(String(player.committed_amount));
 	const condition = readCondition(round);
 	const allIn = action === 'ALL_IN';
-	let spendable = 0n;
-	if (allIn) {
-		const balance = await readWallet(tx, guildId, userId);
-		const allowance = policy.dailyWagerLimit - (await readDailyWager(tx, guildId, userId, date));
-		spendable = balance < allowance ? balance : allowance;
-	}
+	const spendable = allIn ? await readWallet(tx, guildId, userId) : 0n;
 	const cost = actionCost(condition, counter, committed, action, spendable);
 	if (!cost) throw new CbpError(allIn ? 'state' : 'counter');
 	const { counter: nextCounter, additional } = cost;
 	const pot = BigInt(String(round.pot)) + additional;
 	if (pot > MAX_FLUER) throw new FluerError('range');
 	const revision = Number(round.revision) + 1;
-	await recordWager(tx, key, policy, userId, additional, date, requestId);
+	await recordWager(tx, key, userId, additional, date, requestId);
 	const acceptedCounter =
 		action === 'FOLD' || committed + additional < targetAmount(condition, nextCounter)
 			? Number(player.committed_counter)

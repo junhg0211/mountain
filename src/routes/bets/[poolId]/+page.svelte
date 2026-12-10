@@ -467,10 +467,6 @@
 							<dd><FluerAmount value={view.personal.wagered} /></dd>
 						</div>
 						<div class="metric">
-							<dt>남은 일일 한도</dt>
-							<dd><FluerAmount value={view.personal.allowance} /></dd>
-						</div>
-						<div class="metric">
 							<dt>현재 판 지불액</dt>
 							<dd><FluerAmount value={view.personal.committed} /></dd>
 						</div>

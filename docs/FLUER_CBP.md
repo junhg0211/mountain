@@ -1,7 +1,7 @@
 # Fluer and Counter-based Betting Protocol
 
 The `/bets` dashboard and the Discord `/bet` command use the same CBP service. Balances, policy,
-sessions, and wager limits are scoped to the Discord server. An existing attendance claim grants
+and sessions are scoped to the Discord server. An existing attendance claim grants
 the guild's TOKUN reward and the Fluer reward in one transaction.
 
 | Policy | Initial value |
@@ -13,7 +13,6 @@ the guild's TOKUN reward and the Fluer reward in one transaction.
 | TOKUN burned on purchase | 100% of the price |
 | TOKUN purchases | Enabled |
 | Daily purchase limit | Unset, configurable in Fluer |
-| Daily wager limit | 1,000,000 ƒ |
 | Day boundary | Asia/Seoul midnight |
 | Settlement burn | 5% of the round's total escrow, rounded down |
 | Default Jump multiplier | ×2, with a derived Up multiplier of ×1.4 |
@@ -52,8 +51,8 @@ player in turn order after the final action. Each stage keeps the counter, paid 
 and shared pot. The host can finish betting once active players have matched the current counter, then enter the winners. Once the hand is settled or
 cancelled, the host or a server manager can permanently close the game with **게임 종료**.
 
-All-in is a short or exact Call. It commits the available wallet balance or remaining daily
-allowance, whichever is lower, when that amount is positive and no greater than the call due.
+All-in is a short or exact Call. It commits the available wallet balance when that amount is
+positive and no greater than the call due. There is no daily wager limit.
 The player remains eligible for the shared pot and has no further betting turns. Only Up and Jump raise the counter. The same shared pot serves all winners, including players who went all-in.
 
 If only one player has not folded, the round settles automatically in that player’s favor.
@@ -68,7 +67,7 @@ queue entry. The dashboard shows the latest round and summaries of up to ten ear
 
 | Command | Function |
 | --- | --- |
-| `/fluer balance` | View your Fluer wallet and daily wager allowance |
+| `/fluer balance` | View your Fluer wallet and today’s total wagered |
 | `/fluer info` | View purchase policy, rewards, supply and fee information |
 | `/fluer buy` | Request and confirm a purchase quote |
 | `/fluer pay` | Send whole Fluer units to a server member |
@@ -100,7 +99,7 @@ after the commit. Use `/bet dashboard publish:true` to refresh it or replace a d
 Use `bun test src/lib/server/betting` for arithmetic tests. To include the integration fixtures,
 create an isolated local `mountain_cbp_test` schema, point the usual DB variables at it with
 `DB_HOST=127.0.0.1`, and set `RUN_CBP_DB_TESTS=1`. The suite exercises both currencies,
-multi-session limits, date-boundary refunds, replay and settlement races, and legacy escrow
+unlimited wagering across sessions, date-boundary refunds, replay and settlement races, and legacy escrow
 cutover. The fixtures write permanent sample data to that disposable schema.
 
 ## Legacy TOKUN cutover
