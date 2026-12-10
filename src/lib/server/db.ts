@@ -502,6 +502,18 @@ const TABLES = [
 		PRIMARY KEY (guild_id, prompt_date),
 		INDEX daily_memory_prompt_runs_sent_idx (sent_at)
 	)`,
+	`CREATE TABLE IF NOT EXISTS seotda_sessions (
+		id CHAR(36) PRIMARY KEY,
+		guild_id VARCHAR(255) NOT NULL,
+		channel_id VARCHAR(255) NOT NULL,
+		message_id VARCHAR(255),
+		operator_id VARCHAR(255) NOT NULL,
+		participant_ids JSON NOT NULL,
+		hands JSON NOT NULL,
+		second_revealed BOOLEAN NOT NULL DEFAULT FALSE,
+		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		INDEX seotda_sessions_channel (guild_id, channel_id, created_at)
+	)`,
 	`CREATE TABLE IF NOT EXISTS betting_pools (
 		id BIGINT AUTO_INCREMENT PRIMARY KEY,
 		guild_id VARCHAR(255) NOT NULL,
