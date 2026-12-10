@@ -113,7 +113,7 @@ export async function listPastSessions(guildId: string, page: number) {
 	const rows = (await db`
 		SELECT s.id, s.title, s.owner_id, s.round_sequence, s.ended_at, u.username AS owner_name
 		FROM cbp_sessions s JOIN users u ON u.id=s.owner_id
-		WHERE s.guild_id=${guildId} AND s.ended_at IS NOT NULL
+		WHERE s.guild_id=${guildId} AND s.ended_at IS NOT NULL AND s.round_sequence > 0
 		ORDER BY s.ended_at DESC, s.id DESC
 		LIMIT ${PAST_SESSION_PAGE_SIZE + 1} OFFSET ${offset}
 	`) as Row[];

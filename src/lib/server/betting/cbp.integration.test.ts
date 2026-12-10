@@ -402,6 +402,8 @@ integration(
 			round: { status: 'SETTLED' }
 		});
 		expect(await listSessions(guildId)).toHaveLength(0);
+		const emptyGame = await createSession(a, 'Unplayed', crypto.randomUUID());
+		await run(a, emptyGame, { operation: 'end', version: 0 });
 		expect(await listPastSessions(guildId, 1)).toMatchObject({
 			hasNext: false,
 			games: [{ id: sessionId, roundCount: 1 }]
