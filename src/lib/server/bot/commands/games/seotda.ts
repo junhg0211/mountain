@@ -1,6 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import {
 	ActionRowBuilder,
+	AttachmentBuilder,
 	ButtonBuilder,
 	ButtonStyle,
 	Locale,
@@ -39,29 +42,6 @@ const DECK: SeotdaCard[] = [
 	'9a',
 	'9b'
 ];
-const EMOJI_IDS: Record<SeotdaCard, string> = {
-	'0a': '1580492208765796472',
-	'0b': '1580492211118940210',
-	'1a': '1580492188352258128',
-	'1b': '1580492186007376014',
-	'2a': '1580492193754386462',
-	'2b': '1580492190692679810',
-	'3a': '1580492199638999141',
-	'3b': '1580493073962508358',
-	'4a': '1580492205011898369',
-	'4b': '1580492202302251049',
-	'5a': '1580492210405773403',
-	'5b': '1580492207830343690',
-	'6a': '1580492215631745135',
-	'6b': '1580492212498595932',
-	'7a': '1580492218186072175',
-	'7b': '1580492555995455579',
-	'8a': '1580492232891310173',
-	'8b': '1580492236519510037',
-	'9a': '1580492239099002932',
-	'9b': '1580492241712062574'
-};
-
 const data = new SlashCommandBuilder()
 	.setName('seotda')
 	.setNameLocalizations({ [Locale.Korean]: '섯다', [Locale.Japanese]: 'ソッタ' })
@@ -108,8 +88,15 @@ function shuffledDeck(): SeotdaCard[] {
 	return cards;
 }
 
-function cardEmoji(card: SeotdaCard): string {
-	return `<:hwatu_${card}:${EMOJI_IDS[card]}>`;
+async function cardAttachments(cards: SeotdaCard[]): Promise<AttachmentBuilder[]> {
+	return Promise.all(
+		cards.map(async (card) => {
+			if (!DECK.includes(card)) throw new Error(`Invalid Seotda card: ${card}`);
+			const path = resolve(process.cwd(), 'static', 'hwatu', `hwatu_${card}.png`);
+			const image = await readFile(path);
+			return new AttachmentBuilder(image, { name: `hwatu_${card}.png` });
+		})
+	);
 }
 
 function controls(sessionId: string, secondRevealed: boolean) {
@@ -276,11 +263,12 @@ export async function handleSeotdaButton(interaction: ButtonInteraction): Promis
 	}
 
 	if (operation === 'view') {
-		const cards = session.secondRevealed ? hand.map(cardEmoji).join(' ') : cardEmoji(hand[0]);
+		const visibleCards = session.secondRevealed ? hand : [hand[0]];
 		await interaction.reply({
 			content: session.secondRevealed
-				? `네 패: ${cards}`
-				: `첫 번째 패: ${cards}\n두 번째 패는 운영자가 공개하면 확인할 수 있어요.`,
+				? '네 패예요.'
+				: '첫 번째 패예요. 두 번째 패는 운영자가 공개하면 확인할 수 있어요.',
+			files: await cardAttachments(visibleCards),
 			flags: MessageFlags.Ephemeral
 		});
 		return true;
@@ -293,7 +281,8 @@ export async function handleSeotdaButton(interaction: ButtonInteraction): Promis
 		return true;
 	}
 	await interaction.reply({
-		content: `🎴 <@${interaction.user.id}>의 패 공개: ${hand.map(cardEmoji).join(' ')}`,
+		content: `<@${interaction.user.id}>의 패 공개`,
+		files: await cardAttachments(hand),
 		allowedMentions: { users: [] }
 	});
 	return true;
