@@ -4,7 +4,7 @@ import { transferFluer } from '$lib/server/economy/fluer/transfer';
 import { verifiedRecipient } from '$lib/server/betting/interface';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { createSession } from '$lib/server/betting/service';
-import { listSessions, fluerOverview } from '$lib/server/betting/view';
+import { listSessions, listPastSessions, fluerOverview } from '$lib/server/betting/view';
 import { CbpError } from '$lib/server/betting/storage';
 import { errorMessage } from '$lib/server/betting/messages';
 import { bettingUnavailable, formText, selectWebGuild, webActor } from '$lib/server/betting/web';
@@ -16,18 +16,36 @@ export const load: PageServerLoad = async ({ cookies, url, depends, setHeaders }
 	depends('cbp:live');
 	const { guildId, guilds } = await selectWebGuild(cookies, url.searchParams.get('guild'));
 	if (!guildId)
-		return { guildId, guilds, sessions: [], personal: null, maintenance: false, requestId: '' };
+		return {
+			guildId,
+			guilds,
+			sessions: [],
+			pastSessions: null,
+			personal: null,
+			maintenance: false,
+			requestId: ''
+		};
 	const actor = await webActor(cookies, guildId, { allowCached: true }).catch((cause) => {
 		const message = bettingUnavailable(cause, setHeaders);
 		if (message) error(503, message);
 		throw cause;
 	});
 	const personal = await fluerOverview(guildId, actor.userId);
+	const requestedPage = Number(url.searchParams.get('past'));
+	const pastPage =
+		Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 1_000_000
+			? requestedPage
+			: 1;
 	try {
+		const [sessions, pastSessions] = await Promise.all([
+			listSessions(guildId),
+			listPastSessions(guildId, pastPage)
+		]);
 		return {
 			guildId,
 			guilds,
-			sessions: await listSessions(guildId),
+			sessions,
+			pastSessions,
 			personal,
 			maintenance: false,
 			requestId: crypto.randomUUID()
@@ -38,6 +56,7 @@ export const load: PageServerLoad = async ({ cookies, url, depends, setHeaders }
 				guildId,
 				guilds,
 				sessions: [],
+				pastSessions: null,
 				personal,
 				maintenance: true,
 				requestId: crypto.randomUUID()

@@ -105,6 +105,36 @@ export async function listSessions(guildId: string) {
 	});
 }
 
+const PAST_SESSION_PAGE_SIZE = 12;
+
+export async function listPastSessions(guildId: string, page: number) {
+	const db = await getDB();
+	const offset = (page - 1) * PAST_SESSION_PAGE_SIZE;
+	const rows = (await db`
+		SELECT s.id, s.title, s.owner_id, s.round_sequence, s.ended_at, u.username AS owner_name
+		FROM cbp_sessions s JOIN users u ON u.id=s.owner_id
+		WHERE s.guild_id=${guildId} AND s.ended_at IS NOT NULL
+		ORDER BY s.ended_at DESC, s.id DESC
+		LIMIT ${PAST_SESSION_PAGE_SIZE + 1} OFFSET ${offset}
+	`) as Row[];
+	const sessions = rows.slice(0, PAST_SESSION_PAGE_SIZE);
+	const names = getGuildDisplayNames(
+		guildId,
+		sessions.map((row) => String(row.owner_id))
+	);
+	return {
+		page,
+		hasNext: rows.length > PAST_SESSION_PAGE_SIZE,
+		games: sessions.map((row) => ({
+			id: String(row.id),
+			title: String(row.title),
+			ownerName: names.get(String(row.owner_id)) ?? String(row.owner_name),
+			roundCount: Number(row.round_sequence),
+			endedAt: new Date(row.ended_at as Date | string).toISOString()
+		}))
+	};
+}
+
 export async function sessionView(key: SessionKey, userId?: string) {
 	const { guildId, sessionId } = key;
 	const db = await getDB();

@@ -9,7 +9,7 @@ import { transferFluer } from '../economy/fluer/transfer';
 import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
 import { migrateLegacyBetting } from './legacy-migration';
 import { createSession, expireTurn, mutateSession, type Actor, type Mutation } from './service';
-import { fluerOverview, listSessions, sessionView } from './view';
+import { fluerOverview, listPastSessions, listSessions, sessionView } from './view';
 import { DEFAULT_CURRENCY_UNIT, setCurrencyUnit } from '../db/guild-settings';
 import { readDailyWager, readRound, type RoundKey } from './storage';
 
@@ -402,6 +402,11 @@ integration(
 			round: { status: 'SETTLED' }
 		});
 		expect(await listSessions(guildId)).toHaveLength(0);
+		expect(await listPastSessions(guildId, 1)).toMatchObject({
+			hasNext: false,
+			games: [{ id: sessionId, roundCount: 1 }]
+		});
+		expect((await listPastSessions(guildId, 2)).games).toEqual([]);
 		await expect(run(a, sessionId, { operation: 'join', sequence: 1 })).rejects.toThrow('state');
 		expect(await readDailyWager(db, guildId, b.userId)).toBe(140n);
 	},

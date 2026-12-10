@@ -8,6 +8,10 @@
 
 	let { data, form } = $props();
 	let pending = $state(false);
+	const endedDate = new Intl.DateTimeFormat('ko-KR', {
+		dateStyle: 'medium',
+		timeZone: 'Asia/Seoul'
+	});
 	let actionUrl = $derived((action: string) => `?/${action}&guild=${data.guildId}`);
 	const submit: SubmitFunction = ({ cancel }) => {
 		if (pending) return cancel();
@@ -258,5 +262,52 @@
 				</div>
 			{/if}
 		</section>
+		{#if data.pastSessions}
+			{@const past = data.pastSessions}
+			<section class="game-list" aria-labelledby="past-games-title">
+				<h2 id="past-games-title">과거 게임들</h2>
+				{#if past.games.length}
+					<div class="game-grid">
+						{#each past.games as game (game.id)}
+							<a class="panel game-card" href={`/bets/${game.id}?guild=${data.guildId}`}>
+								<div class="section-heading">
+									<span class="status-tag">종료</span>
+									<time class="muted" datetime={game.endedAt}
+										>{endedDate.format(new Date(game.endedAt))}</time
+									>
+								</div>
+								<div class="compact-flow">
+									<h3>{game.title}</h3>
+									<p class="muted">개설자 {game.ownerName}</p>
+								</div>
+								<footer class="card-meta">
+									<span class="muted">총 {game.roundCount}판</span>
+									<span aria-hidden="true" class="card-arrow">↗</span>
+								</footer>
+							</a>
+						{/each}
+					</div>
+				{:else}
+					<div class="panel empty"><p>이 페이지에 종료된 게임이 없습니다.</p></div>
+				{/if}
+				{#if past.page > 1 || past.hasNext}
+					<nav class="form-inline" aria-label="과거 게임 목록 페이지">
+						{#if past.page > 1}
+							<a
+								class="quiet-link"
+								href={`?guild=${data.guildId}&past=${past.page - 1}#past-games-title`}>이전</a
+							>
+						{/if}
+						<span class="muted">{past.page}페이지</span>
+						{#if past.hasNext}
+							<a
+								class="quiet-link"
+								href={`?guild=${data.guildId}&past=${past.page + 1}#past-games-title`}>다음</a
+							>
+						{/if}
+					</nav>
+				{/if}
+			</section>
+		{/if}
 	{/if}
 </main>
