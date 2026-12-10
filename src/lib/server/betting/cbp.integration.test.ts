@@ -9,7 +9,8 @@ import { transferFluer } from '../economy/fluer/transfer';
 import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
 import { migrateLegacyBetting } from './legacy-migration';
 import { createSession, expireTurn, mutateSession, type Actor, type Mutation } from './service';
-import { listSessions, sessionView } from './view';
+import { fluerOverview, listSessions, sessionView } from './view';
+import { DEFAULT_CURRENCY_UNIT, setCurrencyUnit } from '../db/guild-settings';
 import { readDailyWager, readRound, type RoundKey } from './storage';
 
 const integration = process.env.RUN_CBP_DB_TESTS === '1' ? test : test.skip;
@@ -67,6 +68,12 @@ integration(
 		expect(await readWallet(db, guildId, a)).toBe(10_000n);
 		expect(await getOrCreateBalance(guildId, a)).toBe('1.00');
 
+		expect((await fluerOverview(guildId, a)).currencyUnit).toBe(DEFAULT_CURRENCY_UNIT);
+		await setCurrencyUnit(guildId, '산코인');
+		expect(await fluerOverview(guildId, a)).toMatchObject({
+			currencyUnit: '산코인',
+			purchaseRate: '50000'
+		});
 		const quote = await createFluerQuote(guildId, a);
 		expect(quote).toMatchObject({ quantity: '10000', price: '0.20', rate: '50000' });
 		const receipts = await Promise.all(

@@ -1,3 +1,4 @@
+import { getCurrencyUnit } from '../../../db/guild-settings';
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
@@ -38,9 +39,9 @@ const data = describe(
 			c,
 			['buy', '구매', '購入'],
 			[
-				'Quote a Fluer purchase using TOKUN.',
-				'TOKUN으로 구매하는 Fluer 견적을 확인합니다.',
-				'TOKUNでのFluer購入を見積もります。'
+				'Get a quote for a Fluer purchase.',
+				'Fluer 구매 견적을 확인합니다.',
+				'Fluer購入を見積もります。'
 			]
 		)
 	)
@@ -81,12 +82,16 @@ const data = describe(
 			)
 	);
 
-function receiptText(receipt: { price: string; quantity: string }, language: Language) {
+function receiptText(
+	receipt: { price: string; quantity: string },
+	language: Language,
+	unit: string
+) {
 	return localized(
 		language,
-		`Burned ${receipt.price} TOKUN and credited ${receipt.quantity} ƒ.`,
-		`${receipt.price} TOKUN을 소각하고 ${receipt.quantity} ƒ를 지급했습니다.`,
-		`${receipt.price} TOKUNを焼却し、${receipt.quantity} ƒを付与しました。`
+		`Burned ${receipt.price} ${unit} and credited ${receipt.quantity} ƒ.`,
+		`${receipt.price} ${unit}을 소각하고 ${receipt.quantity} ƒ를 지급했습니다.`,
+		`${receipt.price} ${unit}を焼却し、${receipt.quantity} ƒを付与しました。`
 	);
 }
 
@@ -104,6 +109,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		);
 		const command = interaction.options.getSubcommand();
 		if (command === 'buy') {
+			const unit = await getCurrencyUnit(guildId);
 			const quote = await createFluerQuote(guildId, userId);
 			const button = new ButtonBuilder()
 				.setCustomId(`cbp:buy:${quote.id}`)
@@ -111,11 +117,12 @@ async function execute(interaction: ChatInputCommandInteraction) {
 				.setLabel(t('Confirm purchase', '구매 확인', '購入を確認'));
 			await interaction.editReply({
 				content: t(
-					`${quote.price} TOKUN will be burned to issue ${quote.quantity} ƒ at ${quote.rate} ƒ/TOKUN. Conversion back is unavailable.`,
-					`${quote.price} TOKUN을 소각하고 ${quote.quantity} ƒ를 지급합니다. 구매율 ${quote.rate} ƒ/TOKUN. 역환전은 불가능합니다.`,
-					`${quote.price} TOKUNを焼却し、${quote.rate} ƒ/TOKUNで${quote.quantity} ƒを付与します。逆両替はできません。`
+					`${quote.price} ${unit} will be burned to issue ${quote.quantity} ƒ at ${quote.rate} ƒ/${unit}. Conversion back is unavailable.`,
+					`${quote.price} ${unit}을 소각하고 ${quote.quantity} ƒ를 지급합니다. 구매율 ${quote.rate} ƒ/${unit}. 역환전은 불가능합니다.`,
+					`${quote.price} ${unit}を焼却し、${quote.rate} ƒ/${unit}で${quote.quantity} ƒを付与します。逆両替はできません。`
 				),
-				components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button)]
+				components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button)],
+				allowedMentions: { parse: [] }
 			});
 			return;
 		}
@@ -146,8 +153,8 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		];
 		if (command === 'info') {
 			lines.push(
-				`${t('Purchase rate', '구매율', '購入率')} ${wallet.purchaseRate} ƒ/TOKUN · ${wallet.rateUpdatedAt}`,
-				`${t('Purchase lot', '구매 단위', '購入単位')} ${wallet.purchasePrice} TOKUN → ${wallet.purchaseQuantity} ƒ`,
+				`${t('Purchase rate', '구매율', '購入率')} ${wallet.purchaseRate} ƒ/${wallet.currencyUnit} · ${wallet.rateUpdatedAt}`,
+				`${t('Purchase lot', '구매 단위', '購入単位')} ${wallet.purchasePrice} ${wallet.currencyUnit} → ${wallet.purchaseQuantity} ƒ`,
 				`${t('Attendance reward', '출석 보상', '出席報酬')} ${wallet.attendanceReward} ƒ`,
 				`${t('Supply / minted / burned', '유통 / 발행 / 소각', '流通 / 発行 / 焼却')} ${wallet.totalSupply} / ${wallet.totalMinted} / ${wallet.totalBurned} ƒ`,
 				t(
@@ -163,7 +170,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 					`${t('Daily purchase limit', '일일 구매 한도', '一日の購入上限')} ${wallet.purchaseLimit} ƒ`
 				);
 		}
-		await interaction.editReply(lines.join('\n'));
+		await interaction.editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } });
 	} catch (error) {
 		const message = errorMessage(error, language);
 		if (!message) throw error;
@@ -178,12 +185,17 @@ export async function handleFluerButton(interaction: ButtonInteraction) {
 	try {
 		if (!interaction.guildId) throw new CbpError('membership');
 		const { guildId, userId } = await verifiedActor(interaction.guildId, interaction.user.id);
+		const unit = await getCurrencyUnit(guildId);
 		const receipt = await confirmFluerPurchase(
 			guildId,
 			userId,
 			interaction.customId.slice('cbp:buy:'.length)
 		);
-		await interaction.editReply({ content: receiptText(receipt, language), components: [] });
+		await interaction.editReply({
+			content: receiptText(receipt, language, unit),
+			components: [],
+			allowedMentions: { parse: [] }
+		});
 	} catch (error) {
 		const message = errorMessage(error, language);
 		if (!message) throw error;

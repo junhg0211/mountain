@@ -309,7 +309,7 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 		`**${t('Fluer balance', 'Fluer 잔액', 'Fluer残高')}** ${p.balance} ƒ`,
 		`${t('Wagered today', '오늘 베팅액', '今日のベット額')} ${p.wagered} ƒ`,
 		`${t('Committed / maximum additional', '현재 지불액 / 최대 추가 부담액', '支払済み / 最大追加負担')} ${p.committed} / ${p.maximumAdditional} ƒ`,
-		`${t('Purchase rate', '구매율', '購入率')} ${p.purchaseRate} ƒ/TOKUN`,
+		`${t('Purchase rate', '구매율', '購入率')} ${p.purchaseRate} ƒ/${p.currencyUnit}`,
 		view.round
 			? `${t('Stage', '베팅 단계', 'ベット段階')} ${view.round.stage} · N = ${view.round.counter} · ${view.round.target} ƒ · \`${view.round.token}\``
 			: ''

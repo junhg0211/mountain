@@ -1,3 +1,4 @@
+import { getCurrencyUnit } from '$lib/server/db/guild-settings';
 import { isDiscordGuildUnavailable } from '$lib/server/discord/guild-lookups';
 import { transferFluer } from '$lib/server/economy/fluer/transfer';
 import { verifiedRecipient } from '$lib/server/betting/interface';
@@ -96,8 +97,9 @@ export const actions: Actions = {
 		const form = await request.formData();
 		try {
 			const { guildId, userId } = await webActor(cookies, formText(form, 'guildId'));
+			const unit = await getCurrencyUnit(guildId);
 			const receipt = await confirmFluerPurchase(guildId, userId, formText(form, 'quoteId'));
-			return { message: `${receipt.price} TOKUN 소각 · ${receipt.quantity} ƒ 지급` };
+			return { message: `${receipt.price} ${unit} 소각 · ${receipt.quantity} ƒ 지급` };
 		} catch (error) {
 			const message = errorMessage(error, 'ko');
 			if (message) return fail(isDiscordGuildUnavailable(error) ? 503 : 400, { message });

@@ -19,7 +19,11 @@ export function errorMessage(error: unknown, language: Language): string | null 
 			'Discordのサーバーメンバー確認が一時的にできません。しばらくしてから再試行してください。'
 		);
 	if (error instanceof InsufficientBalanceError)
-		return t('Insufficient TOKUN.', 'TOKUN 잔액이 부족합니다.', 'TOKUNの残高が不足しています。');
+		return t(
+			'Insufficient server currency.',
+			'서버 화폐 잔액이 부족합니다.',
+			'サーバー通貨の残高が不足しています。'
+		);
 	if (error instanceof FluerTransferError)
 		return t(
 			'Check the Fluer transfer details.',

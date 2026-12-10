@@ -478,7 +478,12 @@
 					<dl class="side-rate">
 						<div>
 							<dt>구매율</dt>
-							<dd><FluerAmount value={view.personal.purchaseRate} perTokun /></dd>
+							<dd>
+								<FluerAmount
+									value={view.personal.purchaseRate}
+									perUnit={view.personal.currencyUnit}
+								/>
+							</dd>
 						</div>
 					</dl>
 				</section>

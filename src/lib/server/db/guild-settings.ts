@@ -42,8 +42,11 @@ export async function getVisibilitySettings(guildId: string): Promise<EconomyVis
 	};
 }
 
-export async function getCurrencyUnit(guildId: string): Promise<string> {
-	const db = await getDB();
+export async function getCurrencyUnit(
+	guildId: string,
+	connection?: Awaited<ReturnType<typeof getDB>>
+): Promise<string> {
+	const db = connection ?? (await getDB());
 	const rows = await db`
 		SELECT currency_unit
 		FROM guild_settings

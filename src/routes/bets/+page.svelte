@@ -70,7 +70,8 @@
 						>
 							{@render formKeys()}
 							<span class="muted price-caption"
-								>{data.personal.purchasePrice} TOKUN → <FluerAmount
+								>{data.personal.purchasePrice}
+								{data.personal.currencyUnit} → <FluerAmount
 									value={data.personal.purchaseQuantity}
 								/></span
 							>
@@ -92,7 +93,12 @@
 					</div>
 					<div class="metric">
 						<dt>구매율</dt>
-						<dd><FluerAmount value={data.personal.purchaseRate} perTokun /></dd>
+						<dd>
+							<FluerAmount
+								value={data.personal.purchaseRate}
+								perUnit={data.personal.currencyUnit}
+							/>
+						</dd>
 					</div>
 				</dl>
 
@@ -115,9 +121,11 @@
 						{@render formKeys()}
 						<input type="hidden" name="quoteId" value={form.quote.id} />
 						<div class="compact-flow">
-							<strong>{form.quote.price} TOKUN → <FluerAmount value={form.quote.quantity} /></strong
+							<strong
+								>{form.quote.price}
+								{data.personal.currencyUnit} → <FluerAmount value={form.quote.quantity} /></strong
 							>
-							<p>TOKUN은 구매 시 소각되며 역환전할 수 없습니다.</p>
+							<p>구매에 사용한 {data.personal.currencyUnit}은 소각되며 역환전할 수 없습니다.</p>
 						</div>
 						<div class="form-inline">
 							<a class="quiet-link" href={`/bets?guild=${data.guildId}`}>취소</a>

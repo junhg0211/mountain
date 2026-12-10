@@ -3,14 +3,14 @@
 
 	let {
 		value,
-		perTokun = false,
+		perUnit,
 		prefix = ''
-	}: { value: string; perTokun?: boolean; prefix?: string } = $props();
+	}: { value: string; perUnit?: string; prefix?: string } = $props();
 </script>
 
 <span class="amount"
 	>{prefix}{formatFluerNumber(value)}<span class="unit"
-		>&nbsp;<span class="symbol">ƒ</span>{#if perTokun}/TOKUN{/if}</span
+		>&nbsp;<span class="symbol">ƒ</span>{#if perUnit}/{perUnit}{/if}</span
 	></span
 >
 

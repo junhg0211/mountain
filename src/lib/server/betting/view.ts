@@ -1,4 +1,5 @@
 import { getDB } from '../db';
+import { getCurrencyUnit } from '../db/guild-settings';
 import { getGuildDisplayNames } from '../discord/users';
 import { getKoreanAttendanceDate } from '../economy/korean-date';
 import { ensurePolicy, readPolicy, readWallet } from '../economy/fluer/wallet';
@@ -42,12 +43,14 @@ async function fluerDetails(
 	const date = getKoreanAttendanceDate();
 	const balance = await readWallet(db, guildId, userId);
 	const wagered = await readDailyWager(db, guildId, userId, date);
+	const currencyUnit = await getCurrencyUnit(guildId, db);
 	return {
 		balance: String(balance),
 		wagered: String(wagered),
 		date,
 		purchaseLimit: policy.dailyPurchaseLimit?.toString() ?? null,
 		purchaseRate: String(policy.purchaseRate),
+		currencyUnit,
 		rateUpdatedAt: policy.rateUpdatedAt,
 		attendanceReward: String(policy.attendanceReward),
 		purchaseQuantity: String(policy.purchaseQuantity),
