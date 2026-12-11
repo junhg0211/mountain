@@ -1,4 +1,8 @@
-import { parseReservation, reservationLabel } from '../../../../economy/betting-reservations';
+import {
+	RESERVATION_BUTTONS,
+	isReservationButton,
+	reservationLabel
+} from '../../../../economy/betting-reservations';
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
@@ -509,18 +513,17 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 			);
 	}
 	if (round?.status === 'BETTING' && (p.canReserve || p.reservedAction)) {
-		const reservationRow = new ActionRowBuilder<ButtonBuilder>();
-		if (p.canReserve)
-			reservationRow.addComponents(
-				new ButtonBuilder()
-					.setStyle(ButtonStyle.Secondary)
-					.setCustomId(
-						`cbp:reservation:${view.id}:${view.sequence}:${round.stage}:${p.reservationCeiling ?? round.counter}`
-					)
-					.setLabel(t('Reserve action', '행동 예약', 'アクション予約'))
-			);
+		const buttons = RESERVATION_BUTTONS.map((action) =>
+			new ButtonBuilder()
+				.setStyle(p.reservedAction === action ? ButtonStyle.Primary : ButtonStyle.Secondary)
+				.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:${action}`)
+				.setDisabled(!p.canReserve)
+				.setLabel(
+					`${p.reservedAction === action ? '✓ ' : ''}${reservationLabel(action, t('Call', '콜', 'コール'), t('Call if unchanged', '유지 시 콜', '据え置きでコール'))} · ${t('Reserve', '예약', '予約')}`
+				)
+		);
 		if (p.reservedAction) {
-			reservationRow.addComponents(
+			buttons.push(
 				new ButtonBuilder()
 					.setStyle(ButtonStyle.Secondary)
 					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:clear`)
@@ -535,7 +538,11 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				`${t('Reserved', '예약 중', '予約中')} · ${label}${p.reservationCeiling === null ? '' : ` ≤ ${p.reservationCeiling} · ${overflow}`}`
 			);
 		}
-		components.push(reservationRow);
+		for (let offset = 0; offset < buttons.length; offset += 5) {
+			components.push(
+				new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons.slice(offset, offset + 5))
+			);
+		}
 	}
 	components.push(controls);
 
@@ -737,113 +744,24 @@ function conditionModal(sessionId: string, version: string, language: Language) 
 		);
 }
 
-function reservationPicker(
-	sessionId: string,
-	sequence: string,
-	stage: string,
-	ceiling: string,
-	language: Language
-) {
-	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
-	const turn = `${sessionId}:${sequence}:${stage}`;
-	return {
-		content: t(
-			'Choose an action. For Call, choose what to do above the limit, then enter your maximum counter.',
-			'예약할 행동을 고르세요. 콜은 한도 초과 시 처리를 선택한 뒤 최대 카운터를 입력합니다.',
-			'予約するアクションを選んでください。コールは超過時の処理を選んでから最大カウンターを入力します。'
-		),
-		components: [
-			new ActionRowBuilder<ButtonBuilder>().addComponents(
-				new ButtonBuilder()
-					.setStyle(ButtonStyle.Primary)
-					.setCustomId(`cbp:call-limit:${turn}:${ceiling}:manual`)
-					.setLabel(
-						t('Call · choose above limit', '콜 · 초과 시 직접 선택', 'コール・超過時は手動')
-					),
-				new ButtonBuilder()
-					.setStyle(ButtonStyle.Secondary)
-					.setCustomId(`cbp:call-limit:${turn}:${ceiling}:fold`)
-					.setLabel(t('Call · fold above limit', '콜 · 초과 시 폴드', 'コール・超過時はフォールド'))
-			),
-			new ActionRowBuilder<ButtonBuilder>().addComponents(
-				...(['FOLD', 'UP', 'JUMP'] as const).map((action) =>
-					new ButtonBuilder()
-						.setStyle(ButtonStyle.Secondary)
-						.setCustomId(`cbp:reserve:${turn}:${action}`)
-						.setLabel(action)
-				),
-				new ButtonBuilder()
-					.setStyle(ButtonStyle.Secondary)
-					.setCustomId(`cbp:refresh:${sessionId}`)
-					.setLabel(t('Back', '뒤로', '戻る'))
-			)
-		],
-		allowedMentions: { parse: [] as [] }
-	};
-}
-
-function reservationModal(
-	sessionId: string,
-	sequence: string,
-	stage: string,
-	ceiling: string,
-	overflow: 'manual' | 'fold',
-	language: Language
-) {
-	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
-	return new ModalBuilder()
-		.setCustomId(`cbp:call-limit:${sessionId}:${sequence}:${stage}:${overflow}`)
-		.setTitle(
-			overflow === 'fold'
-				? t('Call · fold above limit', '콜 · 초과 시 폴드', 'コール・超過時はフォールド')
-				: t('Call · choose above limit', '콜 · 초과 시 직접 선택', 'コール・超過時は手動')
-		)
-		.addComponents(
-			new ActionRowBuilder<TextInputBuilder>().addComponents(
-				new TextInputBuilder()
-					.setCustomId('ceiling')
-					.setLabel(t('Maximum counter for Call', '콜할 최대 카운터', 'コールする最大カウンター'))
-					.setStyle(TextInputStyle.Short)
-					.setValue(ceiling)
-					.setMaxLength(2)
-					.setRequired(true)
-			)
-		);
-}
-
 export async function handleCbpModal(interaction: ModalSubmitInteraction) {
-	const [prefix, operation, sessionId, version, stage, overflow] = interaction.customId.split(':');
-	if (prefix !== 'cbp' || !['condition', 'call-limit'].includes(operation)) return false;
+	const [prefix, operation, sessionId, version] = interaction.customId.split(':');
+	if (prefix !== 'cbp' || operation !== 'condition') return false;
 	const language = getLanguage(interaction.locale);
 	if (!interaction.isFromMessage()) return false;
 	await interaction.deferUpdate();
 	try {
 		if (!interaction.guildId) throw new CbpError('membership');
 		const actor = await verifiedActor(interaction.guildId, interaction.user.id);
-		if (operation === 'call-limit') {
-			const reservation = parseReservation(
-				'CALL',
-				interaction.fields.getTextInputValue('ceiling').trim(),
-				overflow
-			);
-			if (!reservation) throw new CbpError('invalid');
-			await applyMutation(actor, sessionId, interaction.id, {
-				operation: 'reserve',
-				sequence: Number(version),
-				stage: Number(stage),
-				...reservation
-			});
-		} else {
-			const maxCounter = interaction.fields.getTextInputValue('max-counter').trim();
-			if (!/^\d{1,2}$/.test(maxCounter)) throw new CbpError('invalid');
-			await applyMutation(actor, sessionId, interaction.id, {
-				operation: 'queue-add',
-				version: Number(version),
-				base: interaction.fields.getTextInputValue('base').trim(),
-				multiplier: interaction.fields.getTextInputValue('multiplier').trim(),
-				maxCounter: Number(maxCounter)
-			});
-		}
+		const maxCounter = interaction.fields.getTextInputValue('max-counter').trim();
+		if (!/^\d{1,2}$/.test(maxCounter)) throw new CbpError('invalid');
+		await applyMutation(actor, sessionId, interaction.id, {
+			operation: 'queue-add',
+			version: Number(version),
+			base: interaction.fields.getTextInputValue('base').trim(),
+			multiplier: interaction.fields.getTextInputValue('multiplier').trim(),
+			maxCounter: Number(maxCounter)
+		});
 		const view = await sessionView({ guildId: actor.guildId, sessionId }, actor.userId);
 		await interaction.editReply(personalPanel(view, language, actor.canManage));
 	} catch (error) {
@@ -887,26 +805,8 @@ export async function handleCbpSelect(interaction: StringSelectMenuInteraction) 
 }
 
 export async function handleCbpButton(interaction: ButtonInteraction) {
-	const [prefix, operation, sessionId, sequence, revision, rawAction, overflow] =
+	const [prefix, operation, sessionId, sequence, revision, rawAction] =
 		interaction.customId.split(':');
-	if (
-		prefix === 'cbp' &&
-		operation === 'call-limit' &&
-		(overflow === 'manual' || overflow === 'fold')
-	) {
-		const ceiling = /^\d{1,2}$/.test(rawAction) ? rawAction : '0';
-		await interaction.showModal(
-			reservationModal(
-				sessionId,
-				sequence,
-				revision,
-				ceiling,
-				overflow,
-				getLanguage(interaction.locale)
-			)
-		);
-		return true;
-	}
 	if (prefix === 'cbp' && operation === 'condition') {
 		await interaction.showModal(
 			conditionModal(sessionId, sequence, getLanguage(interaction.locale))
@@ -923,7 +823,6 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			'refresh',
 			'act',
 			'reserve',
-			'reservation',
 			'advance',
 			'finish',
 			'finish-reservation',
@@ -949,22 +848,7 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			);
 			return true;
 		}
-		if (operation === 'reservation') {
-			const view = await sessionView(key, actor.userId);
-			if (view.sequence !== Number(sequence) || view.round?.stage !== Number(revision))
-				throw new CbpError('stale');
-			if (!view.personal?.canReserve) throw new CbpError('state');
-			await interaction.editReply(
-				reservationPicker(
-					sessionId,
-					sequence,
-					revision,
-					String(view.personal.reservationCeiling ?? view.round.counter),
-					language
-				)
-			);
-			return true;
-		}
+
 		const turn = `${sequence}:${revision}`;
 		let mutation: Mutation | undefined;
 		if (operation === 'act') {
@@ -972,10 +856,13 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
 			mutation = { operation, action, turn };
 		} else if (operation === 'reserve') {
-			const reservation =
-				rawAction === 'clear' ? { action: null } : parseReservation(rawAction, '', 'manual');
-			if (!reservation) throw new CbpError('stale');
-			mutation = { operation, sequence: Number(sequence), stage: Number(revision), ...reservation };
+			if (rawAction !== 'clear' && !isReservationButton(rawAction)) throw new CbpError('stale');
+			mutation = {
+				operation,
+				sequence: Number(sequence),
+				stage: Number(revision),
+				action: rawAction === 'clear' ? null : rawAction
+			};
 		} else if (operation === 'finish-reservation') {
 			if (rawAction !== 'on' && rawAction !== 'off') throw new CbpError('invalid');
 			mutation = { operation, turn, enabled: rawAction === 'on' };

@@ -835,7 +835,7 @@ integration(
 		const cases = [
 			{ action: 'CALL', ceiling: 1, secondAction: 'CALL', debit: 40n, folded: false },
 			{ action: 'CALL', ceiling: 1, secondAction: 'UP', debit: 0n, folded: false },
-			{ action: 'CALL', ceiling: 2, secondAction: 'UP', debit: 100n, folded: false },
+			{ action: 'UP_CALL', ceiling: 2, secondAction: 'UP', debit: 100n, folded: false },
 			{ action: 'CALL', ceiling: 2, secondAction: 'JUMP', debit: 0n, folded: false },
 			{ action: 'CALL', ceiling: 3, secondAction: 'JUMP', debit: 180n, folded: false },
 			{ action: 'CALL_FOLD', ceiling: 2, secondAction: 'UP', debit: 100n, folded: false },
@@ -847,9 +847,21 @@ integration(
 			await start();
 			await run(a, sessionId, { operation: 'act', action: 'UP', turn: '1:0' });
 			await expect(
-				run(c, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action, ceiling: 7 })
+				run(c, sessionId, {
+					operation: 'reserve',
+					sequence: 1,
+					stage: 1,
+					action: 'CALL',
+					ceiling: 7
+				})
 			).rejects.toThrow('counter');
-			await run(c, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action, ceiling });
+			await run(c, sessionId, {
+				operation: 'reserve',
+				sequence: 1,
+				stage: 1,
+				action,
+				ceiling: action === 'UP_CALL' ? undefined : ceiling
+			});
 			expect((await sessionView(key, c.userId)).personal?.reservationCeiling).toBe(ceiling);
 			await run(b, sessionId, { operation: 'act', action: secondAction, turn: '1:1' });
 

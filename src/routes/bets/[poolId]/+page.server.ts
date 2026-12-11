@@ -1,4 +1,4 @@
-import { parseReservation } from '$lib/economy/betting-reservations';
+import { isReservationButton } from '$lib/economy/betting-reservations';
 import { isDiscordGuildUnavailable } from '$lib/server/discord/guild-lookups';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { applyMutation, startInput } from '$lib/server/betting/interface';
@@ -85,17 +85,13 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 			return { operation, turn, action };
 		}
 		case 'reserve': {
-			const selection = formText(form, 'reservation');
-			const reservation =
-				formText(form, 'clearReservation') === 'true'
-					? { action: null }
-					: parseReservation(selection, formText(form, 'ceiling'), formText(form, 'overflow'));
-			if (!reservation) throw new CbpError('invalid');
+			const action = formText(form, 'reservation');
+			if (action !== 'clear' && !isReservationButton(action)) throw new CbpError('invalid');
 			return {
 				operation,
 				sequence: formInteger(form, 'sequence'),
 				stage: formInteger(form, 'stage'),
-				...reservation
+				action: action === 'clear' ? null : action
 			};
 		}
 		case 'result':

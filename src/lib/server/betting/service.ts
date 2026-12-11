@@ -1,5 +1,5 @@
 import {
-	isReservationAction,
+	reservationIncrease,
 	isStoredReservationAction,
 	type Reservation
 } from '../../economy/betting-reservations';
@@ -258,19 +258,18 @@ async function runMutation(
 				const player = players.find((row) => row.user_id === userId);
 				if (!player || Number(player.folded) || Number(player.all_in)) throw new CbpError('turn');
 				if (input.action !== null) {
-					if (!isReservationAction(input.action)) throw new CbpError('invalid');
+					if (!isStoredReservationAction(input.action)) throw new CbpError('invalid');
 					if (round.turn_user_id === userId) throw new CbpError('state');
 				}
-				let ceiling: number | null = null;
+				const increment = reservationIncrease(input.action);
+				const maximum = Number(round.max_counter);
+				let ceiling =
+					increment === null ? null : Math.min(maximum, Number(round.counter) + increment);
 				if (input.action === 'CALL' || input.action === 'CALL_FOLD') {
-					if (
-						input.ceiling === undefined ||
-						!Number.isInteger(input.ceiling) ||
-						input.ceiling < 0 ||
-						input.ceiling > Number(round.max_counter)
-					)
+					const requested = input.ceiling ?? (input.action === 'CALL' ? maximum : NaN);
+					if (!Number.isInteger(requested) || requested < 0 || requested > maximum)
 						throw new CbpError('counter');
-					ceiling = input.ceiling;
+					ceiling = requested;
 				}
 				await tx`
 					UPDATE cbp_participants SET reserved_action=${input.action}, reserved_call_ceiling=${ceiling}

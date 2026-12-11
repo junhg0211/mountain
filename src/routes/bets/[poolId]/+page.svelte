@@ -6,7 +6,7 @@
 	import FluerAmount from '$lib/components/FluerAmount.svelte';
 	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
-	import { RESERVATION_CHOICES, reservationLabel } from '$lib/economy/betting-reservations';
+	import { RESERVATION_BUTTONS, reservationLabel } from '$lib/economy/betting-reservations';
 
 	let { data, form } = $props();
 	let view = $derived(data.view);
@@ -15,8 +15,6 @@
 	let host = $derived(data.canManage || view.ownerId === view.userId);
 	let owner = $derived(view.ownerId === view.userId);
 	let pending = $state(false);
-	let reservationChoice = $state<string>('CALL');
-	let reservationOverflow = $state('manual');
 	let moveUrl = $derived(`?/move&guild=${data.guildId}`);
 	let turnName = $derived(
 		view.participants.find((player) => player.userId === round?.turnUserId)?.name
@@ -262,87 +260,36 @@
 									</button>
 								{/each}
 							</form>
-							{#if isMyTurn || view.personal?.canReserve || view.personal?.reservedAction}
-								{#if view.personal?.reservedAction}
-									<p class="muted">
-										예약 중 · {reservationLabel(view.personal.reservedAction, '콜', '유지 시 콜')}
-										{#if view.personal.reservationCeiling !== null}
-											· 카운터 {view.personal.reservationCeiling}까지 · 초과 시
-											{view.personal.reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
-										{/if}
-									</p>
-								{/if}
-								{#if view.personal?.canReserve}
-									<details
-										class="action-help"
-										ontoggle={(event) => {
-											if (event.currentTarget.open) {
-												const saved = view.personal?.reservedAction;
-												reservationChoice =
-													saved === 'FOLD' || saved === 'UP' || saved === 'JUMP' ? saved : 'CALL';
-												reservationOverflow = saved === 'CALL_FOLD' ? 'fold' : 'manual';
-											}
-										}}
-									>
-										<summary>행동 예약</summary>
-										<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
-											{@render fields('reserve')}
-											<input type="hidden" name="stage" value={round.stage} />
-											<input type="hidden" name="reservation" value={reservationChoice} />
-											<div class="form-inline" role="group" aria-label="예약할 행동">
-												{#each RESERVATION_CHOICES as choice (choice)}
-													<button
-														type="button"
-														aria-pressed={reservationChoice === choice}
-														class:button-primary={reservationChoice === choice}
-														onclick={() => (reservationChoice = choice)}
-														>{reservationLabel(choice, '콜')}</button
-													>
-												{/each}
-											</div>
-											{#if reservationChoice === 'CALL'}
-												<label
-													>콜할 최대 카운터
-													<input
-														name="ceiling"
-														type="number"
-														min="0"
-														max={round.condition.maxCounter}
-														value={view.personal.reservationCeiling ?? round.counter}
-														required
-													/>
-												</label>
-												<input type="hidden" name="overflow" value={reservationOverflow} />
-												<div class="form-inline" role="group" aria-label="한도 초과 시">
-													<span class="muted">한도 초과 시</span>
-													<button
-														type="button"
-														aria-pressed={reservationOverflow === 'manual'}
-														class:button-primary={reservationOverflow === 'manual'}
-														onclick={() => (reservationOverflow = 'manual')}>직접 선택</button
-													>
-													<button
-														type="button"
-														aria-pressed={reservationOverflow === 'fold'}
-														class:button-primary={reservationOverflow === 'fold'}
-														onclick={() => (reservationOverflow = 'fold')}>자동 폴드</button
-													>
-												</div>
-											{/if}
-											<button class="button-primary" disabled={pending}>예약 저장</button>
-										</form>
-									</details>
-								{:else if isMyTurn}
-									<p class="muted">지금은 내 차례입니다. 위의 행동 버튼을 사용하세요.</p>
-								{/if}
-								{#if view.personal?.reservedAction}
-									<form method="POST" action={moveUrl} use:enhance={submit}>
-										{@render fields('reserve')}
-										<input type="hidden" name="stage" value={round.stage} />
-										<button name="clearReservation" value="true" disabled={pending}
-											>예약 취소</button
+							{#if view.personal?.canReserve || view.personal?.reservedAction}
+								<form
+									method="POST"
+									action={moveUrl}
+									use:enhance={submit}
+									class="form-inline"
+									aria-label="행동 예약"
+								>
+									{@render fields('reserve')}
+									<input type="hidden" name="stage" value={round.stage} />
+									{#each RESERVATION_BUTTONS as action (action)}
+										<button
+											name="reservation"
+											value={action}
+											aria-pressed={view.personal.reservedAction === action}
+											class:button-primary={view.personal.reservedAction === action}
+											disabled={pending || !view.personal.canReserve}
 										>
-									</form>
+											{reservationLabel(action, '콜', '유지 시 콜')} 예약
+										</button>
+									{/each}
+									{#if view.personal.reservedAction}
+										<button name="reservation" value="clear" disabled={pending}>예약 취소</button>
+									{/if}
+								</form>
+								{#if view.personal.reservationCeiling !== null}
+									<p class="muted">
+										콜 한도 · 카운터 {view.personal.reservationCeiling} · 초과 시
+										{view.personal.reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
+									</p>
 								{/if}
 							{/if}
 							<details class="action-help">

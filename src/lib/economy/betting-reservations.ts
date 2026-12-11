@@ -1,28 +1,36 @@
-export const RESERVATION_CHOICES = ['CALL', 'FOLD', 'UP', 'JUMP'] as const;
-type ReservationChoice = (typeof RESERVATION_CHOICES)[number];
-export type ReservationAction = ReservationChoice | 'CALL_FOLD';
-export type Reservation = { action: ReservationAction; ceiling?: number };
+export const RESERVATION_BUTTONS = [
+	'FOLD',
+	'FOLD_CALL',
+	'CALL',
+	'SAME_CALL',
+	'UP_CALL',
+	'JUMP_CALL',
+	'UP',
+	'JUMP'
+] as const;
+type ReservationButton = (typeof RESERVATION_BUTTONS)[number];
+export type StoredReservationAction = ReservationButton | 'CALL_FOLD';
+export type Reservation = { action: StoredReservationAction; ceiling?: number };
 
-const LEGACY_ACTIONS = ['FOLD_CALL', 'SAME_CALL', 'UP_CALL', 'JUMP_CALL'] as const;
-export type StoredReservationAction = ReservationAction | (typeof LEGACY_ACTIONS)[number];
-
-export function isReservationAction(value: unknown): value is ReservationAction {
-	return value === 'CALL_FOLD' || RESERVATION_CHOICES.some((action) => action === value);
+export function isReservationButton(value: unknown): value is ReservationButton {
+	return RESERVATION_BUTTONS.some((action) => action === value);
 }
 
 export function isStoredReservationAction(value: unknown): value is StoredReservationAction {
-	return isReservationAction(value) || LEGACY_ACTIONS.some((action) => action === value);
+	return value === 'CALL_FOLD' || isReservationButton(value);
 }
 
-export function parseReservation(
-	action: string,
-	ceiling: string,
-	overflow: string
-): Reservation | undefined {
-	if (action === 'FOLD' || action === 'UP' || action === 'JUMP') return { action };
-	if (action !== 'CALL' || !/^\d{1,2}$/.test(ceiling)) return;
-	if (overflow !== 'manual' && overflow !== 'fold') return;
-	return { action: overflow === 'fold' ? 'CALL_FOLD' : 'CALL', ceiling: Number(ceiling) };
+const CALL_INCREASE = { SAME_CALL: 0, UP_CALL: 1, JUMP_CALL: 2 } as const;
+
+export function reservationIncrease(action: StoredReservationAction | null) {
+	switch (action) {
+		case 'SAME_CALL':
+		case 'UP_CALL':
+		case 'JUMP_CALL':
+			return CALL_INCREASE[action];
+		default:
+			return null;
+	}
 }
 
 export function reservationLabel(
