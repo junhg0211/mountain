@@ -835,6 +835,8 @@ integration(
 		const cases = [
 			{ action: 'CALL', ceiling: 1, secondAction: 'CALL', debit: 40n, folded: false },
 			{ action: 'CALL', ceiling: 1, secondAction: 'UP', debit: 0n, folded: false },
+			{ action: 'SAME_UP', ceiling: 1, secondAction: 'CALL', debit: 100n, folded: false },
+			{ action: 'SAME_UP', ceiling: 1, secondAction: 'UP', debit: 0n, folded: false },
 			{ action: 'UP_CALL', ceiling: 2, secondAction: 'UP', debit: 100n, folded: false },
 			{ action: 'CALL', ceiling: 2, secondAction: 'JUMP', debit: 0n, folded: false },
 			{ action: 'CALL', ceiling: 3, secondAction: 'JUMP', debit: 180n, folded: false },
@@ -860,7 +862,7 @@ integration(
 				sequence: 1,
 				stage: 1,
 				action,
-				ceiling: action === 'UP_CALL' ? undefined : ceiling
+				ceiling: action === 'UP_CALL' || action === 'SAME_UP' ? undefined : ceiling
 			});
 			expect((await sessionView(key, c.userId)).personal?.reservationCeiling).toBe(ceiling);
 			await run(b, sessionId, { operation: 'act', action: secondAction, turn: '1:1' });
@@ -875,7 +877,11 @@ integration(
 			else if (debit === 0n) expect(after.round?.turnUserId).toBe(c.userId);
 			else
 				expect(after.events).toContainEqual(
-					expect.objectContaining({ userId: c.userId, action: 'CALL', amount: String(debit) })
+					expect.objectContaining({
+						userId: c.userId,
+						action: action === 'SAME_UP' ? 'UP' : 'CALL',
+						amount: String(debit)
+					})
 				);
 		}
 	},

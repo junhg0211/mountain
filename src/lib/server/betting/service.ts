@@ -523,16 +523,18 @@ async function playTurn(
 		const ceiling =
 			player.reserved_call_ceiling == null ? null : Number(player.reserved_call_ceiling);
 		const aboveCeiling = ceiling !== null && counter > ceiling;
-		const legacyBounded =
+		const boundedCall =
 			reserved === 'SAME_CALL' || reserved === 'UP_CALL' || reserved === 'JUMP_CALL';
+		const bounded = boundedCall || reserved === 'SAME_UP';
 		if (reserved === 'FOLD_CALL')
 			action = committed === targetAmount(condition, counter) ? 'CALL' : 'FOLD';
 		else if (reserved === 'CALL_FOLD') action = aboveCeiling ? 'FOLD' : 'CALL';
-		else if (legacyBounded) action = 'CALL';
+		else if (reserved === 'SAME_UP') action = 'UP';
+		else if (boundedCall) action = 'CALL';
 		else action = reserved;
 		const unavailable =
-			((reserved === 'CALL' || legacyBounded) && aboveCeiling) ||
-			((legacyBounded || reserved === 'CALL_FOLD') && ceiling === null);
+			((reserved === 'CALL' || bounded) && aboveCeiling) ||
+			((bounded || reserved === 'CALL_FOLD') && ceiling === null);
 		const reservedCost = unavailable ? null : actionCost(condition, counter, committed, action);
 		if (
 			!reservedCost ||

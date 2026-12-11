@@ -519,7 +519,7 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:${action}`)
 				.setDisabled(!p.canReserve)
 				.setLabel(
-					`${p.reservedAction === action ? '✓ ' : ''}${reservationLabel(action, t('Call', '콜', 'コール'), t('Call if unchanged', '유지 CALL', '据え置きでコール'))}`
+					`${p.reservedAction === action ? '✓ ' : ''}${reservationLabel(action, t('Call', '콜', 'コール'), t('Call if unchanged', '유지 CALL', '据え置きでコール'), t('Up if unchanged', '유지 UP', '据え置きでアップ'))}`
 				)
 		);
 		if (p.reservedAction) {
@@ -529,7 +529,12 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:clear`)
 					.setLabel(t('Clear reservation', '예약 취소', '予約取消'))
 			);
-			const label = reservationLabel(p.reservedAction, t('Call', '콜', 'コール'));
+			const label = reservationLabel(
+				p.reservedAction,
+				t('Call', '콜', 'コール'),
+				t('Call if unchanged', '유지 CALL', '据え置きでコール'),
+				t('Up if unchanged', '유지 UP', '据え置きでアップ')
+			);
 			const overflow =
 				p.reservedAction === 'CALL_FOLD'
 					? t('fold above', '초과 시 폴드', '超過時フォールド')

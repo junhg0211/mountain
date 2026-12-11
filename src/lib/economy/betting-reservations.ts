@@ -1,6 +1,6 @@
-export const RESERVATION_BUTTONS = ['FOLD_CALL', 'SAME_CALL', 'UP_CALL', 'JUMP_CALL'] as const;
+export const RESERVATION_BUTTONS = ['FOLD_CALL', 'SAME_CALL', 'SAME_UP', 'JUMP_CALL'] as const;
 type ReservationButton = (typeof RESERVATION_BUTTONS)[number];
-const OTHER_STORED_ACTIONS = ['FOLD', 'CALL', 'UP', 'JUMP', 'CALL_FOLD'] as const;
+const OTHER_STORED_ACTIONS = ['FOLD', 'CALL', 'UP', 'JUMP', 'CALL_FOLD', 'UP_CALL'] as const;
 export type StoredReservationAction = ReservationButton | (typeof OTHER_STORED_ACTIONS)[number];
 export type Reservation = { action: StoredReservationAction; ceiling?: number };
 
@@ -12,14 +12,15 @@ export function isStoredReservationAction(value: unknown): value is StoredReserv
 	return isReservationButton(value) || OTHER_STORED_ACTIONS.some((action) => action === value);
 }
 
-const CALL_INCREASE = { SAME_CALL: 0, UP_CALL: 1, JUMP_CALL: 2 } as const;
+const COUNTER_INCREASE = { SAME_CALL: 0, SAME_UP: 0, UP_CALL: 1, JUMP_CALL: 2 } as const;
 
 export function reservationIncrease(action: StoredReservationAction | null) {
 	switch (action) {
 		case 'SAME_CALL':
+		case 'SAME_UP':
 		case 'UP_CALL':
 		case 'JUMP_CALL':
-			return CALL_INCREASE[action];
+			return COUNTER_INCREASE[action];
 		default:
 			return null;
 	}
@@ -28,10 +29,12 @@ export function reservationIncrease(action: StoredReservationAction | null) {
 export function reservationLabel(
 	action: StoredReservationAction,
 	call = 'Call',
-	sameCall = 'Call if unchanged'
+	sameCall = 'Call if unchanged',
+	sameUp = 'Up if unchanged'
 ) {
 	if (action === 'CALL' || action === 'CALL_FOLD') return call;
 	if (action === 'SAME_CALL') return sameCall;
+	if (action === 'SAME_UP') return sameUp;
 	if (action === 'FOLD_CALL') return 'FOLD/CALL';
 	if (action === 'UP_CALL') return 'UP/CALL';
 	if (action === 'JUMP_CALL') return 'JUMP/CALL';

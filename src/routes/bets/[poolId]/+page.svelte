@@ -278,7 +278,7 @@
 											class:button-primary={view.personal.reservedAction === action}
 											disabled={pending || !view.personal.canReserve}
 										>
-											{reservationLabel(action, '콜', '유지 CALL')}
+											{reservationLabel(action, '콜', '유지 CALL', '유지 UP')}
 										</button>
 									{/each}
 									{#if view.personal.reservedAction}
@@ -287,7 +287,8 @@
 								</form>
 								{#if view.personal.reservationCeiling !== null}
 									<p class="muted">
-										콜 한도 · 카운터 {view.personal.reservationCeiling} · 초과 시
+										{view.personal.reservedAction === 'SAME_UP' ? '예약 기준' : '콜 한도'} · 카운터 {view
+											.personal.reservationCeiling} · 초과 시
 										{view.personal.reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
 									</p>
 								{/if}
