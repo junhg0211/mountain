@@ -16,6 +16,7 @@
 	let owner = $derived(view.ownerId === view.userId);
 	let pending = $state(false);
 	let reservationChoice = $state<string>('CALL');
+	let reservationOverflow = $state('manual');
 	let moveUrl = $derived(`?/move&guild=${data.guildId}`);
 	let turnName = $derived(
 		view.participants.find((player) => player.userId === round?.turnUserId)?.name
@@ -270,19 +271,33 @@
 									</p>
 								{/if}
 								{#if view.personal?.canReserve}
-									<details class="action-help">
+									<details
+										class="action-help"
+										ontoggle={(event) => {
+											if (event.currentTarget.open) {
+												const saved = view.personal?.reservedAction;
+												reservationChoice =
+													saved === 'FOLD' || saved === 'UP' || saved === 'JUMP' ? saved : 'CALL';
+												reservationOverflow = saved === 'CALL_FOLD' ? 'fold' : 'manual';
+											}
+										}}
+									>
 										<summary>행동 예약</summary>
 										<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
 											{@render fields('reserve')}
 											<input type="hidden" name="stage" value={round.stage} />
-											<label
-												>행동
-												<select name="reservation" bind:value={reservationChoice}>
-													{#each RESERVATION_CHOICES as choice (choice)}
-														<option value={choice}>{reservationLabel(choice, '콜')}</option>
-													{/each}
-												</select>
-											</label>
+											<input type="hidden" name="reservation" value={reservationChoice} />
+											<div class="form-inline" role="group" aria-label="예약할 행동">
+												{#each RESERVATION_CHOICES as choice (choice)}
+													<button
+														type="button"
+														aria-pressed={reservationChoice === choice}
+														class:button-primary={reservationChoice === choice}
+														onclick={() => (reservationChoice = choice)}
+														>{reservationLabel(choice, '콜')}</button
+													>
+												{/each}
+											</div>
 											{#if reservationChoice === 'CALL'}
 												<label
 													>콜할 최대 카운터
@@ -295,16 +310,22 @@
 														required
 													/>
 												</label>
-												<label
-													>한도 초과 시
-													<select
-														name="overflow"
-														value={view.personal.reservedAction === 'CALL_FOLD' ? 'fold' : 'manual'}
+												<input type="hidden" name="overflow" value={reservationOverflow} />
+												<div class="form-inline" role="group" aria-label="한도 초과 시">
+													<span class="muted">한도 초과 시</span>
+													<button
+														type="button"
+														aria-pressed={reservationOverflow === 'manual'}
+														class:button-primary={reservationOverflow === 'manual'}
+														onclick={() => (reservationOverflow = 'manual')}>직접 선택</button
 													>
-														<option value="manual">직접 선택</option>
-														<option value="fold">자동 폴드</option>
-													</select>
-												</label>
+													<button
+														type="button"
+														aria-pressed={reservationOverflow === 'fold'}
+														class:button-primary={reservationOverflow === 'fold'}
+														onclick={() => (reservationOverflow = 'fold')}>자동 폴드</button
+													>
+												</div>
 											{/if}
 											<button class="button-primary" disabled={pending}>예약 저장</button>
 										</form>

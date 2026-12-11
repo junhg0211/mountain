@@ -1,15 +1,10 @@
-import {
-	RESERVATION_CHOICES,
-	parseReservation,
-	reservationLabel
-} from '../../../../economy/betting-reservations';
+import { parseReservation, reservationLabel } from '../../../../economy/betting-reservations';
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
 	DiscordAPIError,
 	escapeMarkdown,
-	LabelBuilder,
 	MessageFlags,
 	ModalBuilder,
 	SlashCommandBuilder,
@@ -738,7 +733,7 @@ function conditionModal(sessionId: string, version: string, language: Language) 
 		);
 }
 
-function reservationModal(
+function reservationPicker(
 	sessionId: string,
 	sequence: string,
 	stage: string,
@@ -746,60 +741,86 @@ function reservationModal(
 	language: Language
 ) {
 	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
-	return new ModalBuilder()
-		.setCustomId(`cbp:reservation:${sessionId}:${sequence}:${stage}`)
-		.setTitle(t('Reserve action', '행동 예약', 'アクション予約'))
-		.addLabelComponents(
-			new LabelBuilder().setLabel(t('Action', '행동', 'アクション')).setStringSelectMenuComponent(
-				new StringSelectMenuBuilder().setCustomId('reservation').addOptions(
-					RESERVATION_CHOICES.map((action) => ({
-						label: reservationLabel(action, t('Call', '콜', 'コール')),
-						value: action,
-						default: action === 'CALL'
-					}))
-				)
+	const turn = `${sessionId}:${sequence}:${stage}`;
+	return {
+		content: t(
+			'Choose an action. For Call, choose what to do above the limit, then enter your maximum counter.',
+			'예약할 행동을 고르세요. 콜은 한도 초과 시 처리를 선택한 뒤 최대 카운터를 입력합니다.',
+			'予約するアクションを選んでください。コールは超過時の処理を選んでから最大カウンターを入力します。'
+		),
+		components: [
+			new ActionRowBuilder<ButtonBuilder>().addComponents(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Primary)
+					.setCustomId(`cbp:call-limit:${turn}:${ceiling}:manual`)
+					.setLabel(
+						t('Call · choose above limit', '콜 · 초과 시 직접 선택', 'コール・超過時は手動')
+					),
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Secondary)
+					.setCustomId(`cbp:call-limit:${turn}:${ceiling}:fold`)
+					.setLabel(t('Call · fold above limit', '콜 · 초과 시 폴드', 'コール・超過時はフォールド'))
 			),
-			new LabelBuilder()
-				.setLabel(t('Maximum counter for Call', '콜할 최대 카운터', 'コールする最大カウンター'))
-				.setTextInputComponent(
-					new TextInputBuilder()
-						.setCustomId('ceiling')
-						.setStyle(TextInputStyle.Short)
-						.setValue(ceiling)
-						.setMaxLength(2)
-						.setRequired(false)
+			new ActionRowBuilder<ButtonBuilder>().addComponents(
+				...(['FOLD', 'UP', 'JUMP'] as const).map((action) =>
+					new ButtonBuilder()
+						.setStyle(ButtonStyle.Secondary)
+						.setCustomId(`cbp:reserve:${turn}:${action}`)
+						.setLabel(action)
 				),
-			new LabelBuilder()
-				.setLabel(t('Above the limit', '한도 초과 시', '上限を超えた場合'))
-				.setStringSelectMenuComponent(
-					new StringSelectMenuBuilder()
-						.setCustomId('overflow')
-						.addOptions(
-							{
-								label: t('Choose manually', '직접 선택', '手動で選択'),
-								value: 'manual',
-								default: true
-							},
-							{ label: t('Fold automatically', '자동 폴드', '自動フォールド'), value: 'fold' }
-						)
-				)
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Secondary)
+					.setCustomId(`cbp:refresh:${sessionId}`)
+					.setLabel(t('Back', '뒤로', '戻る'))
+			)
+		],
+		allowedMentions: { parse: [] as [] }
+	};
+}
+
+function reservationModal(
+	sessionId: string,
+	sequence: string,
+	stage: string,
+	ceiling: string,
+	overflow: 'manual' | 'fold',
+	language: Language
+) {
+	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
+	return new ModalBuilder()
+		.setCustomId(`cbp:call-limit:${sessionId}:${sequence}:${stage}:${overflow}`)
+		.setTitle(
+			overflow === 'fold'
+				? t('Call · fold above limit', '콜 · 초과 시 폴드', 'コール・超過時はフォールド')
+				: t('Call · choose above limit', '콜 · 초과 시 직접 선택', 'コール・超過時は手動')
+		)
+		.addComponents(
+			new ActionRowBuilder<TextInputBuilder>().addComponents(
+				new TextInputBuilder()
+					.setCustomId('ceiling')
+					.setLabel(t('Maximum counter for Call', '콜할 최대 카운터', 'コールする最大カウンター'))
+					.setStyle(TextInputStyle.Short)
+					.setValue(ceiling)
+					.setMaxLength(2)
+					.setRequired(true)
+			)
 		);
 }
 
 export async function handleCbpModal(interaction: ModalSubmitInteraction) {
-	const [prefix, operation, sessionId, version, stage] = interaction.customId.split(':');
-	if (prefix !== 'cbp' || !['condition', 'reservation'].includes(operation)) return false;
+	const [prefix, operation, sessionId, version, stage, overflow] = interaction.customId.split(':');
+	if (prefix !== 'cbp' || !['condition', 'call-limit'].includes(operation)) return false;
 	const language = getLanguage(interaction.locale);
 	if (!interaction.isFromMessage()) return false;
 	await interaction.deferUpdate();
 	try {
 		if (!interaction.guildId) throw new CbpError('membership');
 		const actor = await verifiedActor(interaction.guildId, interaction.user.id);
-		if (operation === 'reservation') {
+		if (operation === 'call-limit') {
 			const reservation = parseReservation(
-				interaction.fields.getStringSelectValues('reservation')[0] ?? '',
+				'CALL',
 				interaction.fields.getTextInputValue('ceiling').trim(),
-				interaction.fields.getStringSelectValues('overflow')[0] ?? 'manual'
+				overflow
 			);
 			if (!reservation) throw new CbpError('invalid');
 			await applyMutation(actor, sessionId, interaction.id, {
@@ -862,12 +883,23 @@ export async function handleCbpSelect(interaction: StringSelectMenuInteraction) 
 }
 
 export async function handleCbpButton(interaction: ButtonInteraction) {
-	const [prefix, operation, sessionId, sequence, revision, rawAction] =
+	const [prefix, operation, sessionId, sequence, revision, rawAction, overflow] =
 		interaction.customId.split(':');
-	if (prefix === 'cbp' && operation === 'reservation') {
+	if (
+		prefix === 'cbp' &&
+		operation === 'call-limit' &&
+		(overflow === 'manual' || overflow === 'fold')
+	) {
 		const ceiling = /^\d{1,2}$/.test(rawAction) ? rawAction : '0';
 		await interaction.showModal(
-			reservationModal(sessionId, sequence, revision, ceiling, getLanguage(interaction.locale))
+			reservationModal(
+				sessionId,
+				sequence,
+				revision,
+				ceiling,
+				overflow,
+				getLanguage(interaction.locale)
+			)
 		);
 		return true;
 	}
@@ -887,6 +919,7 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			'refresh',
 			'act',
 			'reserve',
+			'reservation',
 			'advance',
 			'finish',
 			'reopen',
@@ -911,6 +944,22 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			);
 			return true;
 		}
+		if (operation === 'reservation') {
+			const view = await sessionView(key, actor.userId);
+			if (view.sequence !== Number(sequence) || view.round?.stage !== Number(revision))
+				throw new CbpError('stale');
+			if (!view.personal?.canReserve) throw new CbpError('state');
+			await interaction.editReply(
+				reservationPicker(
+					sessionId,
+					sequence,
+					revision,
+					String(view.personal.reservationCeiling ?? view.round.counter),
+					language
+				)
+			);
+			return true;
+		}
 		const turn = `${sequence}:${revision}`;
 		let mutation: Mutation | undefined;
 		if (operation === 'act') {
@@ -918,8 +967,10 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
 			mutation = { operation, action, turn };
 		} else if (operation === 'reserve') {
-			if (rawAction !== 'clear') throw new CbpError('stale');
-			mutation = { operation, sequence: Number(sequence), stage: Number(revision), action: null };
+			const reservation =
+				rawAction === 'clear' ? { action: null } : parseReservation(rawAction, '', 'manual');
+			if (!reservation) throw new CbpError('stale');
+			mutation = { operation, sequence: Number(sequence), stage: Number(revision), ...reservation };
 		} else if (operation === 'end') mutation = { operation, version: Number(sequence) };
 		else if (operation === 'join' || operation === 'leave')
 			mutation = { operation, sequence: Number(sequence) };
