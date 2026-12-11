@@ -519,7 +519,7 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:${action}`)
 				.setDisabled(!p.canReserve)
 				.setLabel(
-					`${p.reservedAction === action ? '✓ ' : ''}${reservationLabel(action, t('Call', '콜', 'コール'), t('Call if unchanged', '유지 시 콜', '据え置きでコール'))} · ${t('Reserve', '예약', '予約')}`
+					`${p.reservedAction === action ? '✓ ' : ''}${reservationLabel(action, t('Call', '콜', 'コール'), t('Call if unchanged', '유지 CALL', '据え置きでコール'))}`
 				)
 		);
 		if (p.reservedAction) {

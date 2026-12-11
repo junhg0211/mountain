@@ -1,15 +1,7 @@
-export const RESERVATION_BUTTONS = [
-	'FOLD',
-	'FOLD_CALL',
-	'CALL',
-	'SAME_CALL',
-	'UP_CALL',
-	'JUMP_CALL',
-	'UP',
-	'JUMP'
-] as const;
+export const RESERVATION_BUTTONS = ['FOLD_CALL', 'SAME_CALL', 'UP_CALL', 'JUMP_CALL'] as const;
 type ReservationButton = (typeof RESERVATION_BUTTONS)[number];
-export type StoredReservationAction = ReservationButton | 'CALL_FOLD';
+const OTHER_STORED_ACTIONS = ['FOLD', 'CALL', 'UP', 'JUMP', 'CALL_FOLD'] as const;
+export type StoredReservationAction = ReservationButton | (typeof OTHER_STORED_ACTIONS)[number];
 export type Reservation = { action: StoredReservationAction; ceiling?: number };
 
 export function isReservationButton(value: unknown): value is ReservationButton {
@@ -17,7 +9,7 @@ export function isReservationButton(value: unknown): value is ReservationButton 
 }
 
 export function isStoredReservationAction(value: unknown): value is StoredReservationAction {
-	return value === 'CALL_FOLD' || isReservationButton(value);
+	return isReservationButton(value) || OTHER_STORED_ACTIONS.some((action) => action === value);
 }
 
 const CALL_INCREASE = { SAME_CALL: 0, UP_CALL: 1, JUMP_CALL: 2 } as const;
@@ -40,8 +32,8 @@ export function reservationLabel(
 ) {
 	if (action === 'CALL' || action === 'CALL_FOLD') return call;
 	if (action === 'SAME_CALL') return sameCall;
-	if (action === 'FOLD_CALL') return 'Fold/Call';
-	if (action === 'UP_CALL') return 'Up/Call';
-	if (action === 'JUMP_CALL') return 'Jump/Call';
+	if (action === 'FOLD_CALL') return 'FOLD/CALL';
+	if (action === 'UP_CALL') return 'UP/CALL';
+	if (action === 'JUMP_CALL') return 'JUMP/CALL';
 	return action;
 }

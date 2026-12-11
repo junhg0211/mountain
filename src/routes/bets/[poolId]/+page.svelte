@@ -278,7 +278,7 @@
 											class:button-primary={view.personal.reservedAction === action}
 											disabled={pending || !view.personal.canReserve}
 										>
-											{reservationLabel(action, '콜', '유지 시 콜')} 예약
+											{reservationLabel(action, '콜', '유지 CALL')}
 										</button>
 									{/each}
 									{#if view.personal.reservedAction}

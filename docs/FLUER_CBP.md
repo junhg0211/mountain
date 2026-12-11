@@ -47,7 +47,7 @@ to configure new turns. A player who runs out of time folds automatically. Deadl
 While waiting for a turn, players can reserve an action with one button in the web or Discord panel.
 Call if unchanged, Up/Call, and Jump/Call allow the counter to rise by zero, one, or two steps
 from the time of reservation. Above that threshold the turn remains open for a manual choice.
-Fold/Call folds if a payment is due. Up and Jump use the counter at execution time.
+Fold/Call folds if a payment is due. These are the four available reservation buttons.
 Each new betting stage clears reservations from the preceding stage.
 
 A hand advances automatically through betting stages when the remaining players match the
