@@ -540,7 +540,7 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 					? t('fold above', '초과 시 폴드', '超過時フォールド')
 					: t('choose above', '초과 시 직접 선택', '超過時は手動');
 			lines.push(
-				`${t('Reserved', '예약 중', '予約中')} · ${label}${p.reservationCeiling === null ? '' : ` ≤ ${p.reservationCeiling} · ${overflow}`}`
+				`${t('Reserved', '예약 중', '予約中')} · ${label}${p.reservationCeiling === null ? '' : p.reservedAction === 'SAME_UP' ? ` · UP @ ${p.reservationCeiling} · CALL @ ${p.reservationCeiling + 1}` : ` ≤ ${p.reservationCeiling} · ${overflow}`}`
 			);
 		}
 		for (let offset = 0; offset < buttons.length; offset += 5) {

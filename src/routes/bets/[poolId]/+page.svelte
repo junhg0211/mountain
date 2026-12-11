@@ -287,9 +287,12 @@
 								</form>
 								{#if view.personal.reservationCeiling !== null}
 									<p class="muted">
-										{view.personal.reservedAction === 'SAME_UP' ? '예약 기준' : '콜 한도'} · 카운터 {view
-											.personal.reservationCeiling} · 초과 시
-										{view.personal.reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
+										{#if view.personal.reservedAction === 'SAME_UP'}
+											카운터 {view.personal.reservationCeiling}에서 UP · +1이면 CALL
+										{:else}
+											콜 한도 · 카운터 {view.personal.reservationCeiling} · 초과 시
+											{view.personal.reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
+										{/if}
 									</p>
 								{/if}
 							{/if}

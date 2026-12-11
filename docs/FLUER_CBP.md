@@ -46,7 +46,7 @@ Each turn lasts 60 seconds by default. Set `CBP_TURN_TIMEOUT_SECONDS` to an inte
 to configure new turns. A player who runs out of time folds automatically. Deadlines survive restarts.
 While waiting for a turn, players can reserve an action with one button in the web or Discord panel.
 Call if unchanged calls at the reserved counter, and Jump/Call allows up to two steps of increase.
-Up if unchanged raises one step only if the counter remains unchanged and the raise is legal.
+Up if unchanged raises one step if the counter is unchanged, or calls if it rose one step.
 Above a reservation’s threshold, the turn remains open for a manual choice. Fold/Call folds if a payment is due.
 Each new betting stage clears reservations from the preceding stage.
 

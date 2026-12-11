@@ -836,7 +836,8 @@ integration(
 			{ action: 'CALL', ceiling: 1, secondAction: 'CALL', debit: 40n, folded: false },
 			{ action: 'CALL', ceiling: 1, secondAction: 'UP', debit: 0n, folded: false },
 			{ action: 'SAME_UP', ceiling: 1, secondAction: 'CALL', debit: 100n, folded: false },
-			{ action: 'SAME_UP', ceiling: 1, secondAction: 'UP', debit: 0n, folded: false },
+			{ action: 'SAME_UP', ceiling: 1, secondAction: 'UP', debit: 100n, folded: false },
+			{ action: 'SAME_UP', ceiling: 1, secondAction: 'JUMP', debit: 0n, folded: false },
 			{ action: 'UP_CALL', ceiling: 2, secondAction: 'UP', debit: 100n, folded: false },
 			{ action: 'CALL', ceiling: 2, secondAction: 'JUMP', debit: 0n, folded: false },
 			{ action: 'CALL', ceiling: 3, secondAction: 'JUMP', debit: 180n, folded: false },
@@ -879,7 +880,7 @@ integration(
 				expect(after.events).toContainEqual(
 					expect.objectContaining({
 						userId: c.userId,
-						action: action === 'SAME_UP' ? 'UP' : 'CALL',
+						action: action === 'SAME_UP' && secondAction === 'CALL' ? 'UP' : 'CALL',
 						amount: String(debit)
 					})
 				);

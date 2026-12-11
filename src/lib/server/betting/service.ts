@@ -529,11 +529,12 @@ async function playTurn(
 		if (reserved === 'FOLD_CALL')
 			action = committed === targetAmount(condition, counter) ? 'CALL' : 'FOLD';
 		else if (reserved === 'CALL_FOLD') action = aboveCeiling ? 'FOLD' : 'CALL';
-		else if (reserved === 'SAME_UP') action = 'UP';
+		else if (reserved === 'SAME_UP') action = aboveCeiling ? 'CALL' : 'UP';
 		else if (boundedCall) action = 'CALL';
 		else action = reserved;
 		const unavailable =
-			((reserved === 'CALL' || bounded) && aboveCeiling) ||
+			((reserved === 'CALL' || boundedCall) && aboveCeiling) ||
+			(reserved === 'SAME_UP' && ceiling !== null && counter > ceiling + 1) ||
 			((bounded || reserved === 'CALL_FOLD') && ceiling === null);
 		const reservedCost = unavailable ? null : actionCost(condition, counter, committed, action);
 		if (
