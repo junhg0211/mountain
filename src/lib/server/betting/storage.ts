@@ -59,7 +59,7 @@ export function readSession(db: SQL, { guildId, sessionId }: SessionKey, lock = 
 export async function readRound(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
 	const [round] = await db`
 		SELECT queue_id, CAST(base_amount AS CHAR) AS base_amount, multiplier, max_counter,
-			counter, CAST(pot AS CHAR) AS pot, CAST(fee AS CHAR) AS fee, status, turn_user_id, revision,
+			counter, CAST(pot AS CHAR) AS pot, CAST(fee AS CHAR) AS fee, status, turn_user_id, revision, finish_reserved_by,
 			UNIX_TIMESTAMP(turn_deadline_at) AS turn_deadline,
 			turn_deadline_at <= CURRENT_TIMESTAMP(3) AS turn_expired,
 			COALESCE((SELECT action='FINISH' FROM cbp_actions

@@ -236,10 +236,15 @@ export async function sessionView(key: SessionKey, userId?: string) {
 						((dbRound.status === 'BETTING' &&
 							events[0]?.action === BETTING_STAGE_START &&
 							events[1]?.action === 'CALL') ||
-							(dbRound.status === 'BETTING_CLOSED' && events[0]?.action === 'CALL')) &&
+							(dbRound.status === 'BETTING_CLOSED' &&
+								(events[0]?.action === 'CALL' ||
+									(events[0]?.action === 'FINISH' &&
+										events[1]?.action === BETTING_STAGE_START &&
+										events[2]?.action === 'CALL')))) &&
 						participants.every(
 							(player) => player.folded || player.acceptedCounter === Number(dbRound.counter)
 						),
+					finishReserved: dbRound.status === 'BETTING' && Boolean(dbRound.finish_reserved_by),
 					canReopen:
 						dbRound.status === 'BETTING_CLOSED' && Boolean(Number(dbRound.betting_finished)),
 					canAdvance:

@@ -63,6 +63,7 @@ export type Mutation =
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
 	| { operation: 'finish'; turn: string }
+	| { operation: 'finish-reservation'; turn: string; enabled: boolean }
 	| { operation: 'reopen'; turn: string }
 	| { operation: 'end'; version: number }
 	| { operation: 'settle' | 'cancel'; turn: string }
@@ -305,6 +306,7 @@ async function runMutation(
 					return false;
 				break;
 			}
+			case 'finish-reservation':
 			case 'finish':
 			case 'reopen':
 			case 'advance':
@@ -316,6 +318,12 @@ async function runMutation(
 				if (input.operation === 'advance') {
 					if (Number(round.betting_finished)) throw new CbpError('state');
 					await advanceBettingStage(tx, roundKey, round, userId, requestId);
+				} else if (input.operation === 'finish-reservation') {
+					if (round.status !== 'BETTING') throw new CbpError('state');
+					await tx`
+						UPDATE cbp_rounds SET finish_reserved_by=${input.enabled ? userId : null}
+						WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+					`;
 				} else if (input.operation === 'finish') {
 					const players = await readParticipants(tx, roundKey);
 					const allMatched = players.every(
@@ -325,20 +333,7 @@ async function runMutation(
 							Number(player.committed_counter) === Number(round.counter)
 					);
 					if (!canFinishBetting(round.status, allMatched)) throw new CbpError('state');
-					// Keep the suspended turn so reopening resumes the same stage.
-					await tx`UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1, turn_deadline_at=NULL
-						WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
-					await recordAction(
-						tx,
-						roundKey,
-						userId,
-						'FINISH',
-						Number(round.counter),
-						Number(round.counter),
-						0n,
-						null,
-						requestId
-					);
+					await finishBetting(tx, roundKey, Number(round.counter), userId, requestId);
 				} else if (input.operation === 'reopen') {
 					if (round.status !== 'BETTING_CLOSED' || !Number(round.betting_finished))
 						throw new CbpError('state');
@@ -634,8 +629,32 @@ async function playTurn(
 			requestId,
 			userId
 		);
+		if (round.finish_reserved_by) {
+			await finishBetting(tx, key, nextCounter, String(round.finish_reserved_by), requestId);
+		}
+	} else if (!nextPlayer && round.finish_reserved_by) {
+		await tx`
+			UPDATE cbp_rounds SET finish_reserved_by=NULL
+			WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+		`;
 	}
 	return true;
+}
+
+async function finishBetting(
+	tx: TransactionSQL,
+	key: RoundKey,
+	counter: number,
+	userId: string,
+	requestId: string
+) {
+	// Keep the suspended turn so reopening resumes the same stage.
+	await tx`
+		UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1,
+			turn_deadline_at=NULL, finish_reserved_by=NULL
+		WHERE guild_id=${key.guildId} AND session_id=${key.sessionId} AND sequence=${key.sequence}
+	`;
+	await recordAction(tx, key, userId, 'FINISH', counter, counter, 0n, null, requestId);
 }
 
 async function advanceBettingStage(
@@ -781,7 +800,7 @@ async function processResult(
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;
 	await tx`
-		UPDATE cbp_rounds SET status=${status}, revision=revision+1, turn_user_id=NULL, turn_deadline_at=NULL,
+		UPDATE cbp_rounds SET status=${status}, revision=revision+1, turn_user_id=NULL, turn_deadline_at=NULL, finish_reserved_by=NULL,
 			pot=0, fee=${String(fee)}, settled_at=CURRENT_TIMESTAMP
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 	`;

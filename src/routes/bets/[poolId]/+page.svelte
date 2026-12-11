@@ -456,6 +456,14 @@
 									<button name="operation" value="finish" disabled={pending || !round.canFinish}
 										>베팅 마무리</button
 									>
+									<button
+										name="operation"
+										value={round.finishReserved ? 'clear-finish-reservation' : 'finish-reservation'}
+										disabled={pending}
+										aria-pressed={round.finishReserved}
+									>
+										{round.finishReserved ? '마무리 예약 취소' : '베팅 마무리 예약'}
+									</button>
 								{:else if round.canReopen}
 									<button name="operation" value="reopen" disabled={pending}>마무리 취소</button>
 								{/if}
@@ -463,7 +471,9 @@
 									>판 무효화 및 환불</button
 								>
 							</form>
-							{#if round.status === 'BETTING' && !round.canFinish}
+							{#if round.finishReserved}
+								<p class="muted">현재 베팅 단계가 끝나면 자동으로 마무리합니다.</p>
+							{:else if round.status === 'BETTING' && !round.canFinish}
 								<p class="muted">남은 플레이어가 현재 베팅액을 맞추면 마무리할 수 있습니다.</p>
 							{/if}
 						</div>

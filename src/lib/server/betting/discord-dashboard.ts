@@ -102,7 +102,22 @@ export function personalButtons(view: SessionView, language: Language, host: boo
 							.setStyle(ButtonStyle.Secondary)
 							.setDisabled(!round.canFinish)
 							.setCustomId(`cbp:finish:${view.id}:${round.token}`)
-							.setLabel(localized(language, 'Finish betting', '베팅 마무리', 'ベット終了'))
+							.setLabel(localized(language, 'Finish betting', '베팅 마무리', 'ベット終了')),
+						new ButtonBuilder()
+							.setStyle(ButtonStyle.Secondary)
+							.setCustomId(
+								`cbp:finish-reservation:${view.id}:${round.token}:${round.finishReserved ? 'off' : 'on'}`
+							)
+							.setLabel(
+								round.finishReserved
+									? localized(
+											language,
+											'Clear finish reservation',
+											'마무리 예약 취소',
+											'終了予約を取消'
+										)
+									: localized(language, 'Reserve finish', '베팅 마무리 예약', '終了を予約')
+							)
 					)
 				]
 			: [])

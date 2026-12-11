@@ -922,6 +922,7 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			'reservation',
 			'advance',
 			'finish',
+			'finish-reservation',
 			'reopen',
 			'end',
 			'join',
@@ -971,6 +972,9 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 				rawAction === 'clear' ? { action: null } : parseReservation(rawAction, '', 'manual');
 			if (!reservation) throw new CbpError('stale');
 			mutation = { operation, sequence: Number(sequence), stage: Number(revision), ...reservation };
+		} else if (operation === 'finish-reservation') {
+			if (rawAction !== 'on' && rawAction !== 'off') throw new CbpError('invalid');
+			mutation = { operation, turn, enabled: rawAction === 'on' };
 		} else if (operation === 'end') mutation = { operation, version: Number(sequence) };
 		else if (operation === 'join' || operation === 'leave')
 			mutation = { operation, sequence: Number(sequence) };

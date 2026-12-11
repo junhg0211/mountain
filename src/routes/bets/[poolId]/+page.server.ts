@@ -45,6 +45,8 @@ export const actions: Actions = {
 				'end',
 				'advance',
 				'finish',
+				'finish-reservation',
+				'clear-finish-reservation',
 				'reopen',
 				'result',
 				'settle',
@@ -102,6 +104,9 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 				turn,
 				winners: form.getAll('winner').filter((id): id is string => typeof id === 'string')
 			};
+		case 'finish-reservation':
+		case 'clear-finish-reservation':
+			return { operation: 'finish-reservation', turn, enabled: operation === 'finish-reservation' };
 		case 'finish':
 		case 'reopen':
 		case 'advance':

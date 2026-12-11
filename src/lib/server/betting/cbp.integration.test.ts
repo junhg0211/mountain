@@ -732,6 +732,62 @@ integration(
 );
 
 integration(
+	'finish reservation closes betting at the next stage boundary and can be undone',
+	async () => {
+		const {
+			guildId,
+			actors: [a, b]
+		} = await fixture();
+		for (const player of [a, b]) await adjustFluer(guildId, player.userId, a.userId, 1000n);
+		const { sessionId, start } = await setupGame(a, [a, b]);
+		const key = { guildId, sessionId, sequence: 1 };
+		await start();
+		const reserve = (actor: Actor, enabled: boolean, turn: string) =>
+			run(actor, sessionId, { operation: 'finish-reservation', enabled, turn });
+		await expect(reserve(b, true, '1:0')).rejects.toThrow('permission');
+		await reserve(a, true, '1:0');
+		await reserve(a, false, '1:0');
+		expect((await sessionView(key)).round).toMatchObject({
+			status: 'BETTING',
+			finishReserved: false
+		});
+		await run(a, sessionId, { operation: 'act', action: 'UP', turn: '1:0' });
+		await reserve(a, true, '1:1');
+		expect((await sessionView(key)).round).toMatchObject({
+			status: 'BETTING',
+			turnUserId: b.userId,
+			finishReserved: true
+		});
+		await closeDB();
+		await run(b, sessionId, { operation: 'act', action: 'CALL', turn: '1:1' });
+		const closed = (await sessionView(key)).round!;
+		expect(closed).toMatchObject({
+			status: 'BETTING_CLOSED',
+			canReopen: true,
+			allCalled: true,
+			finishReserved: false,
+			turnUserId: null,
+			pot: '280'
+		});
+		await run(a, sessionId, { operation: 'reopen', turn: closed.token });
+		const reopened = (await sessionView(key)).round!;
+		expect(reopened).toMatchObject({
+			status: 'BETTING',
+			turnUserId: a.userId,
+			finishReserved: false
+		});
+		await run(a, sessionId, { operation: 'act', action: 'CALL', turn: reopened.token });
+		await run(b, sessionId, {
+			operation: 'act',
+			action: 'CALL',
+			turn: (await sessionView(key)).round!.token
+		});
+		expect((await sessionView(key)).round?.status).toBe('BETTING');
+	},
+	20_000
+);
+
+integration(
 	'conditional calls pay within their reserved increase and leave the turn open above it',
 	async () => {
 		const {

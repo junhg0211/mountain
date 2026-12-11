@@ -892,6 +892,7 @@ CREATE TABLE IF NOT EXISTS cbp_rounds (
         status VARCHAR(24) NOT NULL DEFAULT 'WAITING',
         turn_user_id VARCHAR(255),
         turn_deadline_at TIMESTAMP(3) NULL DEFAULT NULL,
+        finish_reserved_by VARCHAR(255),
         revision INT UNSIGNED NOT NULL DEFAULT 0,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         settled_at TIMESTAMP NULL,

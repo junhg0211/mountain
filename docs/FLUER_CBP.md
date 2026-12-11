@@ -55,6 +55,7 @@ current bet and at least two players can still act. The next stage starts with t
 player in turn order after the final action. Each stage keeps the counter, paid amounts,
 and shared pot. The host can finish betting once active players have matched the current counter, then enter the winners. Once the hand is settled or
 cancelled, the host or a server manager can permanently close the game with **게임 종료**.
+Hosts can reserve a finish to stop at the next stage boundary, or clear that reservation before it fires.
 Before settlement, **마무리 취소** resumes the suspended turn with a fresh deadline.
 
 All-in is a short or exact Call. It commits the available wallet balance when that amount is

@@ -815,7 +815,7 @@ async function initializeDatabase(): Promise<SQL> {
 			'ALTER TABLE cbp_participants ADD COLUMN IF NOT EXISTS reserved_action VARCHAR(9), ADD COLUMN IF NOT EXISTS reserved_call_ceiling INT UNSIGNED'
 		);
 		await connection.unsafe(
-			'ALTER TABLE cbp_rounds ADD COLUMN IF NOT EXISTS turn_deadline_at TIMESTAMP(3) NULL DEFAULT NULL, ADD INDEX IF NOT EXISTS cbp_turn_deadlines (status, turn_deadline_at)'
+			'ALTER TABLE cbp_rounds ADD COLUMN IF NOT EXISTS turn_deadline_at TIMESTAMP(3) NULL DEFAULT NULL, ADD COLUMN IF NOT EXISTS finish_reserved_by VARCHAR(255), ADD INDEX IF NOT EXISTS cbp_turn_deadlines (status, turn_deadline_at)'
 		);
 		await connection`
 			UPDATE cbp_rounds SET turn_deadline_at=TIMESTAMPADD(SECOND, ${TURN_TIMEOUT_SECONDS}, CURRENT_TIMESTAMP(3))
