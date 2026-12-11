@@ -49,6 +49,7 @@ import {
 import { handleMemberMessage, handleMemberReaction } from './member-activity';
 import { startDailyMemoryScheduler, stopDailyMemoryScheduler } from './daily-memories';
 import { handleMemoryButton, handleMemoryModal } from './memory-interactions';
+import { sendBotRestartNotifications } from './notifications';
 
 dotenv.config();
 
@@ -207,6 +208,7 @@ async function start() {
 		state.client = client;
 		client.once(Events.ClientReady, () => {
 			console.log(`Logged in as ${client.user?.tag}!`);
+			void sendBotRestartNotifications();
 			startVoiceActivityRewards(client);
 			startLotteryScheduler(client);
 		});

@@ -169,3 +169,16 @@ export async function getNotificationChannel(guildId: string): Promise<string | 
 		await db`SELECT notification_channel_id FROM guild_settings WHERE guild_id=${guildId} LIMIT 1`;
 	return rows[0]?.notification_channel_id ? String(rows[0].notification_channel_id) : null;
 }
+
+export async function getNotificationChannels(): Promise<Array<{ guildId: string; channelId: string }>> {
+	const db = await getDB();
+	const rows = await db`
+		SELECT guild_id, notification_channel_id
+		FROM guild_settings
+		WHERE notification_channel_id IS NOT NULL
+	`;
+	return (rows as Record<string, unknown>[]).map((row) => ({
+		guildId: String(row.guild_id),
+		channelId: String(row.notification_channel_id)
+	}));
+}
