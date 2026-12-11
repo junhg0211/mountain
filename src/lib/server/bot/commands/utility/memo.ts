@@ -4,12 +4,14 @@ import {
 	MessageFlags,
 	PermissionsBitField,
 	SlashCommandBuilder,
+	type AutocompleteInteraction,
 	type ChatInputCommandInteraction
 } from 'discord.js';
 import {
 	deleteGuildMemo,
 	getGuildMemo,
 	listGuildMemos,
+	searchGuildMemoKeys,
 	saveGuildMemo
 } from '$lib/server/db/guild-memos';
 import { getLanguage } from '$lib/server/bot/i18n';
@@ -114,6 +116,17 @@ const data = new SlashCommandBuilder()
 					.setMinLength(1)
 					.setMaxLength(100)
 					.setRequired(true)
+					.setAutocomplete(true)
+			)
+			.addBooleanOption((option) =>
+				option
+					.setName('private')
+					.setNameLocalizations({ [Locale.Korean]: '비공개', [Locale.Japanese]: '非公開' })
+					.setDescription('Show the memo only to you. Defaults to public.')
+					.setDescriptionLocalizations({
+						[Locale.Korean]: '나에게만 메모를 보여줍니다. 기본값은 공개입니다.',
+						[Locale.Japanese]: '自分にだけメモを表示します。既定では公開です。'
+					})
 			)
 	)
 	.addSubcommand((subcommand) =>
@@ -244,7 +257,9 @@ async function execute(interaction: ChatInputCommandInteraction) {
 	}
 
 	if (subcommand === 'get') {
-		await interaction.deferReply();
+		await interaction.deferReply({
+			flags: interaction.options.getBoolean('private') ? MessageFlags.Ephemeral : undefined
+		});
 		const memo = await getGuildMemo(interaction.guildId, key);
 		if (!memo) {
 			await interaction.editReply({
@@ -314,4 +329,14 @@ async function execute(interaction: ChatInputCommandInteraction) {
 	await interaction.reply({ content: messages[result][lang], flags: MessageFlags.Ephemeral });
 }
 
-export default { data, execute };
+async function autocomplete(interaction: AutocompleteInteraction) {
+	if (!interaction.guildId) {
+		await interaction.respond([]);
+		return;
+	}
+	const query = interaction.options.getFocused().trim().toLowerCase();
+	const keys = await searchGuildMemoKeys(interaction.guildId, query);
+	await interaction.respond(keys.map((key) => ({ name: key, value: key })));
+}
+
+export default { data, execute, autocomplete };

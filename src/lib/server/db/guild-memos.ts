@@ -106,3 +106,14 @@ export async function deleteGuildMemo(input: {
 		return 'deleted' as const;
 	});
 }
+
+export async function searchGuildMemoKeys(guildId: string, query: string) {
+	const db = await getDB();
+	const rows = (await db`
+		SELECT memo_key FROM guild_memos
+		WHERE guild_id=${guildId} AND LOCATE(${query}, memo_key) > 0
+		ORDER BY (LOCATE(${query}, memo_key) = 1) DESC, memo_key
+		LIMIT 25
+	`) as { memo_key: string }[];
+	return rows.map((row) => row.memo_key);
+}
