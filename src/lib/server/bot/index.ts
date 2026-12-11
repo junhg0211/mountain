@@ -35,6 +35,7 @@ import crypt, { handleCryptModal } from './commands/utility/crypt';
 import memory from './commands/utility/memory';
 import record from './commands/utility/record';
 import dictionary from './commands/utility/dictionary';
+import memo from './commands/utility/memo';
 import { getLanguage } from './i18n';
 import { startMonthlyBurnScheduler, stopMonthlyBurnScheduler } from './monthly-burn';
 import { startVoiceActivityRewards, stopVoiceActivityRewards } from './voice-activity';
@@ -138,7 +139,8 @@ const commands = new Map<string, Command>([
 	[crypt.data.name, crypt],
 	[memory.data.name, memory],
 	[record.data.name, record],
-	[dictionary.data.name, dictionary]
+	[dictionary.data.name, dictionary],
+	[memo.data.name, memo]
 ]);
 
 const LOGIN_RETRY_DELAYS = [5_000, 15_000, 30_000, 60_000] as const;

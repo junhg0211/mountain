@@ -502,6 +502,19 @@ const TABLES = [
 		PRIMARY KEY (guild_id, prompt_date),
 		INDEX daily_memory_prompt_runs_sent_idx (sent_at)
 	)`,
+	`CREATE TABLE IF NOT EXISTS guild_memos (
+		guild_id VARCHAR(255) NOT NULL,
+		memo_key VARCHAR(100) NOT NULL,
+		content MEDIUMTEXT,
+		owner_id VARCHAR(255) NOT NULL,
+		attachment_name VARCHAR(255),
+		attachment_type VARCHAR(255),
+		attachment_data LONGBLOB,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+		PRIMARY KEY (guild_id, memo_key),
+		INDEX guild_memos_owner_idx (guild_id, owner_id)
+	)`,
 	`CREATE TABLE IF NOT EXISTS seotda_sessions (
 		id CHAR(36) PRIMARY KEY,
 		guild_id VARCHAR(255) NOT NULL,
