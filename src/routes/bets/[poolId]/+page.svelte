@@ -258,7 +258,7 @@
 									</button>
 								{/each}
 							</form>
-							{#if view.personal?.canReserve || view.personal?.reservedAction}
+							{#if isMyTurn || view.personal?.canReserve || view.personal?.reservedAction}
 								<form
 									method="POST"
 									action={moveUrl}
@@ -275,14 +275,22 @@
 											class:button-primary={view.personal?.reservedAction === action}
 											disabled={pending || !view.personal?.canReserve}
 										>
-											{action === 'FOLD_CALL' ? 'Fold/Call' : action} 예약
+											{action === 'FOLD_CALL' ? 'Fold/Call' : action === 'CALL' ? '콜' : action} 예약
 										</button>
 									{/each}
 									{#if view.personal?.reservedAction}
 										<button name="action" value="clear" disabled={pending}>예약 취소</button>
 									{/if}
 								</form>
-								<p class="muted">Fold/Call은 추가 지불액이 없으면 Call, 있으면 Fold합니다.</p>
+								{#if isMyTurn}
+									<p class="muted">
+										지금은 내 차례입니다. 바로 콜하려면 위의 Call 버튼을 누르세요.
+									</p>
+								{:else}
+									<p class="muted">
+										콜 예약은 필요한 금액을 냅니다. Fold/Call은 추가 지불액이 있으면 기권합니다.
+									</p>
+								{/if}
 							{/if}
 							<details class="action-help">
 								<summary>올인 규칙</summary>

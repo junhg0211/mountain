@@ -504,7 +504,8 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				)
 			);
 	}
-	if (p.canReserve || p.reservedAction) {
+	const isMyTurn = round?.turnUserId === view.userId;
+	if (isMyTurn || p.canReserve || p.reservedAction) {
 		const reservation = new ActionRowBuilder<ButtonBuilder>().addComponents(
 			...RESERVED_ACTIONS.map((action) =>
 				new ButtonBuilder()
@@ -512,7 +513,7 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${action}`)
 					.setDisabled(!p.canReserve)
 					.setLabel(
-						`${p.reservedAction === action ? '✓ ' : ''}${action === 'FOLD_CALL' ? 'Fold/Call' : action} · ${t('Reserve', '예약', '予約')}`
+						`${p.reservedAction === action ? '✓ ' : ''}${action === 'FOLD_CALL' ? 'Fold/Call' : action === 'CALL' ? t('Call', '콜', 'コール') : action} · ${t('Reserve', '예약', '予約')}`
 					)
 			)
 		);
@@ -527,11 +528,17 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				)
 			);
 		lines.push(
-			t(
-				'Fold/Call calls for free and folds if a payment is due.',
-				'Fold/Call은 추가 지불액이 없으면 Call, 있으면 Fold합니다.',
-				'Fold/Callは追加支払いがなければコール、あればフォールドします。'
-			)
+			isMyTurn
+				? t(
+						'It is your turn. Use Call to act now.',
+						'지금은 내 차례입니다. 바로 콜하려면 Call 버튼을 누르세요.',
+						'あなたの番です。今すぐコールするにはCallを押してください。'
+					)
+				: t(
+						'Call pays the amount due. Fold/Call folds if a payment is due.',
+						'콜 예약은 필요한 금액을 냅니다. Fold/Call은 추가 지불액이 있으면 기권합니다.',
+						'コール予約は必要額を支払います。Fold/Callは追加支払いがあればフォールドします。'
+					)
 		);
 	}
 	components.push(controls);
