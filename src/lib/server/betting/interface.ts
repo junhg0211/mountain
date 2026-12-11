@@ -6,6 +6,7 @@ import { getDB } from '../db';
 import { publishBettingUpdate } from '../realtime';
 import { CbpError, readLobby } from './storage';
 import { mutateSession, type Actor, type Mutation } from './service';
+import { notifyBettingParticipants } from './discord-notifications';
 import { refreshDiscordDashboard } from './discord-dashboard';
 
 export async function verifiedActor(
@@ -68,6 +69,11 @@ export async function applyMutation(
 ) {
 	const changed = await mutateSession(actor, sessionId, requestId, input);
 	refreshBettingViews(actor.guildId, sessionId, changed);
+	if (
+		changed &&
+		['start', 'act', 'advance', 'finish', 'result', 'settle', 'cancel'].includes(input.operation)
+	)
+		queueBettingNotification(actor.guildId, sessionId);
 }
 
 export function refreshBettingViews(guildId: string, sessionId: string, changed = true) {
@@ -75,5 +81,11 @@ export function refreshBettingViews(guildId: string, sessionId: string, changed 
 	// Reload fresh committed state even on an idempotent replay so a previous edit failure can heal.
 	void refreshDiscordDashboard({ guildId, sessionId }).catch((error) =>
 		console.error('CBP dashboard refresh failed:', error)
+	);
+}
+
+export function queueBettingNotification(guildId: string, sessionId: string) {
+	void notifyBettingParticipants({ guildId, sessionId }).catch((error) =>
+		console.error('CBP participant notification failed:', error)
 	);
 }

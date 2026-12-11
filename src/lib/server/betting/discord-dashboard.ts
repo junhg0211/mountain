@@ -31,15 +31,31 @@ export function dashboardLink(guildId: string, sessionId: string) {
 
 export function personalButtons(view: SessionView, language: Language, host: boolean) {
 	const round = view.round;
-	if (host && !view.active && !view.ended) {
-		return [
-			new ActionRowBuilder<ButtonBuilder>().addComponents(
+	if (view.ended) return [];
+	if (!view.active) {
+		const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
+			new ButtonBuilder()
+				.setStyle(ButtonStyle.Primary)
+				.setCustomId(`cbp:${view.personal?.joined ? 'leave' : 'join'}:${view.id}:${view.sequence}`)
+				.setLabel(
+					view.personal?.joined
+						? localized(language, 'Leave next round', '참가 취소', '参加取消')
+						: localized(language, 'Join next round', '참가', '参加')
+				)
+		);
+		if (host)
+			row.addComponents(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Success)
+					.setCustomId(`cbp:start:${view.id}:${view.version}`)
+					.setDisabled(!view.upcoming || view.lobby.length < 2)
+					.setLabel(localized(language, 'Start round', '판 시작', 'ラウンド開始')),
 				new ButtonBuilder()
 					.setStyle(ButtonStyle.Danger)
 					.setCustomId(`cbp:end:${view.id}:${view.version}`)
 					.setLabel(localized(language, 'End game', '게임 종료', 'ゲーム終了'))
-			)
-		];
+			);
+		return [row];
 	}
 	if (round?.canAdvance && host) {
 		return [
@@ -112,13 +128,14 @@ export function automaticNextRoundText(view: SessionView, language: Language) {
 export function publicDashboard(guildId: string, view: SessionView, language: Language) {
 	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
 	const round = view.round;
-	const header = `**${escapeMarkdown(view.title)}** · \`${view.id}\`\n${t('Host', '개설자', '主催者')} <@${view.ownerId}>`;
+	const header = `**${escapeMarkdown(view.title)}**\n${t('Host', '개설자', '主催者')} <@${view.ownerId}>`;
 	const lines = [header];
 	if (round) {
 		lines.push(
 			`**${statusLabel(round.status, language)}** · #${round.sequence} · ${t('Stage', '단계', '段階')} ${round.stage} · **N = ${round.counter}** · ${round.target} ƒ · ${t('Escrow', '판돈', '掛け金')} ${round.pot} ƒ`,
-			`Base ${round.condition.baseAmount} ƒ · Jump ×${round.condition.multiplier} · Up ×${round.condition.upMultiplier} · Max ${round.maximum} ƒ · \`${round.token}\``
+			`Base ${round.condition.baseAmount} ƒ · Jump ×${round.condition.multiplier} · Up ×${round.condition.upMultiplier} · Max ${round.maximum} ƒ`
 		);
+		if (round.allCalled) lines.push(`**✓ ${t('All called', '전원 콜', '全員コール')}**`);
 		if (round.turnUserId)
 			lines.push(
 				`${t('Turn', '차례', '手番')} <@${round.turnUserId}>${round.turnDeadline === null ? '' : ` · <t:${Math.ceil(round.turnDeadline / 1000)}:R>`}`

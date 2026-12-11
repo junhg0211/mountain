@@ -72,7 +72,7 @@ queue entry. The dashboard shows the latest round and summaries of up to ten ear
 | `/fluer buy` | Request and confirm a purchase quote |
 | `/fluer pay` | Send whole Fluer units to a server member |
 | `/bet create` | Open a game session |
-| `/bet dashboard` | List games or display a game; the host or a server manager can publish a shared message |
+| `/bet dashboard` | Choose an open game by name or publish a shared dashboard as host or server manager |
 | `/bet join`, `/bet leave` | Opt in or out of the next round |
 | `/bet start` | Start with the first queued condition or repeat the most recent condition |
 | `/bet fold`, `/bet call`, `/bet up`, `/bet jump`, `/bet all-in` | Play the current turn using the round revision shown on the dashboard |
@@ -84,6 +84,11 @@ queue entry. The dashboard shows the latest round and summaries of up to ten ear
 The shared Discord message has a personal panel and full queue controls. Personal controls show
 the action cost and availability to the player. Game actions edit the existing shared message
 after the commit. Use `/bet dashboard publish:true` to refresh it or replace a deleted message.
+
+The Discord game picker remembers each member’s selection per server. Open the selected game to
+join or leave, take betting actions, or manage a round as host. If the server has a notification
+channel configured, round starts and finishes, matching calls, and turn changes send participant
+mentions with a button that opens the current betting panel.
 
 ## Data and verification
 

@@ -20,7 +20,7 @@ import attendance from './commands/economy/attendance';
 import lottery from './commands/economy/lottery';
 import { startLotteryScheduler, stopLotteryScheduler } from './lottery';
 import balance from './commands/economy/balance';
-import bet, { handleCbpButton } from './commands/economy/bet';
+import bet, { handleCbpButton, handleCbpModal, handleCbpSelect } from './commands/economy/bet';
 import fluer, { handleFluerButton } from './commands/economy/fluer';
 import pay from './commands/economy/pay';
 import autopay from './commands/economy/autopay';
@@ -248,12 +248,14 @@ function bindInteractionHandler(client: Client) {
 	client.on(Events.InteractionCreate, async (interaction) => {
 		if (interaction.isModalSubmit() && (await handleCryptModal(interaction))) return;
 		try {
+			if (interaction.isStringSelectMenu() && (await handleCbpSelect(interaction))) return;
 			if (interaction.isButton()) {
 				if (await handleCbpButton(interaction)) return;
 				if (await handleFluerButton(interaction)) return;
 				if (await handleSeotdaButton(interaction)) return;
 				if (await handleMemoryButton(interaction)) return;
 			}
+			if (interaction.isModalSubmit() && (await handleCbpModal(interaction))) return;
 			if (interaction.isModalSubmit() && (await handleMemoryModal(interaction))) return;
 		} catch (error) {
 			console.error('Component interaction failed:', error);

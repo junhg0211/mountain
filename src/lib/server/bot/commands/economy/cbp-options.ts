@@ -24,18 +24,17 @@ export function describe<
 		});
 }
 
-export const sessionOption = (option: SlashCommandStringOption, required = true) =>
+export const sessionOption = (option: SlashCommandStringOption, required = false) =>
 	describe(
 		option,
 		['game', '게임', 'ゲーム'],
 		[
-			'Game ID from the dashboard.',
-			'대시보드에 표시된 게임 ID.',
-			'ダッシュボードに表示されたゲームID。'
+			'Choose a game by name, or use your selected game.',
+			'이름으로 게임을 선택하거나 현재 선택한 게임을 사용합니다.',
+			'名前でゲームを選ぶか、選択済みのゲームを使います。'
 		]
 	)
-		.setMinLength(36)
-		.setMaxLength(36)
+		.setAutocomplete(true)
 		.setRequired(required);
 
 export const turnOption = (option: SlashCommandStringOption) =>
@@ -43,11 +42,11 @@ export const turnOption = (option: SlashCommandStringOption) =>
 		option,
 		['turn', '턴', '手番'],
 		[
-			'Round:revision shown on the dashboard.',
-			'대시보드에 표시된 판:버전.',
-			'ダッシュボードに表示されたラウンド:版。'
+			'Optional round revision for an exact-state action.',
+			'특정 상태를 대상으로 실행할 때 쓰는 선택 항목입니다.',
+			'特定の状態に対して実行する場合の任意項目です。'
 		]
-	).setRequired(true);
+	).setRequired(false);
 
 export const entryOption = (option: SlashCommandStringOption) =>
 	describe(

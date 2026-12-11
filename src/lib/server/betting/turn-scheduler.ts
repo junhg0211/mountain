@@ -1,5 +1,5 @@
 import { getDB } from '../db';
-import { refreshBettingViews } from './interface';
+import { queueBettingNotification, refreshBettingViews } from './interface';
 import { expireTurn } from './service';
 import { CbpError } from './storage';
 
@@ -26,6 +26,7 @@ export function watchBettingTurns() {
 				try {
 					if (await expireTurn(key, String(row.turn_user_id), Number(row.revision))) {
 						refreshBettingViews(key.guildId, key.sessionId);
+						queueBettingNotification(key.guildId, key.sessionId);
 					}
 				} catch (error) {
 					if (!(error instanceof CbpError && ['stale', 'state', 'not-found'].includes(error.code)))

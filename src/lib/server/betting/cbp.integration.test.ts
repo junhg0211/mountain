@@ -7,6 +7,8 @@ import { confirmFluerPurchase, createFluerQuote } from '../economy/fluer/purchas
 import { MAX_FLUER } from '../economy/fluer/units';
 import { transferFluer } from '../economy/fluer/transfer';
 import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
+import { publicDashboard } from './discord-dashboard';
+import { readDiscordContext, selectDiscordContext } from './discord-context';
 import { migrateLegacyBetting } from './legacy-migration';
 import { createSession, expireTurn, mutateSession, type Actor, type Mutation } from './service';
 import { fluerOverview, listPastSessions, listSessions, sessionView } from './view';
@@ -320,6 +322,8 @@ integration(
 		await adjustFluer(guildId, b.userId, a.userId, 230n);
 		const normal = await setupGame(a, [a, b], '100', '1.5');
 		await normal.start();
+		const key = { guildId, sessionId: normal.sessionId };
+		expect((await sessionView(key)).round?.allCalled).toBe(false);
 		await run(a, normal.sessionId, { operation: 'act', turn: '1:0', action: 'UP' });
 		await run(b, normal.sessionId, { operation: 'act', turn: '1:1', action: 'CALL' });
 		expect(
@@ -329,6 +333,9 @@ integration(
 			pot: '240',
 			counter: 1
 		});
+		const matched = await sessionView(key);
+		expect(matched.round?.allCalled).toBe(true);
+		expect(publicDashboard(guildId, matched, 'ko').content).toContain('전원 콜');
 		expect(await readDailyWager(db, guildId, b.userId)).toBe(120n);
 		expect(await readWallet(db, guildId, b.userId)).toBe(110n);
 
@@ -361,6 +368,10 @@ integration(
 		for (const player of [a, b]) await adjustFluer(guildId, player.userId, a.userId, 10_000n);
 		const { sessionId, start } = await setupGame(a, [a, b]);
 		const view = () => sessionView({ guildId, sessionId }, a.userId);
+		await selectDiscordContext(guildId, a.userId, sessionId);
+		await selectDiscordContext(guildId, a.userId, sessionId);
+		expect(await readDiscordContext(guildId, a.userId)).toBe(sessionId);
+		expect(await readDiscordContext(guildId, b.userId)).toBeNull();
 		await start();
 		await expect(
 			run(a, sessionId, { operation: 'end', version: (await view()).version })
@@ -401,6 +412,8 @@ integration(
 			upcoming: null,
 			round: { status: 'SETTLED' }
 		});
+		expect(await readDiscordContext(guildId, a.userId)).toBeNull();
+		await expect(selectDiscordContext(guildId, a.userId, sessionId)).rejects.toThrow('not-found');
 		expect(await listSessions(guildId)).toHaveLength(0);
 		const emptyGame = await createSession(a, 'Unplayed', crypto.randomUUID());
 		await run(a, emptyGame, { operation: 'end', version: 0 });

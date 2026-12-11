@@ -10,6 +10,7 @@ import { ACTIONS, actionCost, canAdvanceBettingStage, canFinishBetting } from '.
 import { roundToken } from './service';
 import {
 	assertCbpAvailable,
+	BETTING_STAGE_START,
 	CbpError,
 	isOpenRound,
 	nextRoundCondition,
@@ -227,6 +228,14 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			? {
 					sequence,
 					stage,
+					allCalled:
+						((dbRound.status === 'BETTING' &&
+							events[0]?.action === BETTING_STAGE_START &&
+							events[1]?.action === 'CALL') ||
+							(dbRound.status === 'BETTING_CLOSED' && events[0]?.action === 'CALL')) &&
+						participants.every(
+							(player) => player.folded || player.acceptedCounter === Number(dbRound.counter)
+						),
 					canAdvance:
 						!Number(dbRound.betting_finished) &&
 						canAdvanceBettingStage(

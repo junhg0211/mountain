@@ -1,21 +1,32 @@
 import {
+	ActionRowBuilder,
+	ButtonBuilder,
+	ButtonStyle,
 	DiscordAPIError,
+	escapeMarkdown,
 	MessageFlags,
+	ModalBuilder,
 	SlashCommandBuilder,
+	StringSelectMenuBuilder,
+	TextInputBuilder,
+	TextInputStyle,
+	type AutocompleteInteraction,
+	type StringSelectMenuInteraction,
 	type ButtonInteraction,
+	type ModalSubmitInteraction,
 	type ChatInputCommandInteraction
 } from 'discord.js';
 import { getLanguage } from '../../i18n';
 import { ensureUser } from '../../../db/users';
 import {
 	automaticNextRoundText,
-	dashboardLink,
 	personalButtons,
 	publicDashboard,
 	queueAttachment,
 	queueText,
 	refreshDiscordDashboard
 } from '../../../betting/discord-dashboard';
+import { readDiscordContext, selectDiscordContext } from '../../../betting/discord-context';
 import { applyMutation, startInput, verifiedActor } from '../../../betting/interface';
 import { errorMessage, localized, statusLabel, type Language } from '../../../betting/messages';
 import { ACTIONS, type BettingAction } from '../../../betting/protocol';
@@ -156,8 +167,6 @@ const data = describe(
 				'勝者を選んでラウンドを精算します。'
 			]
 		)
-			.addStringOption(sessionOption)
-			.addStringOption(turnOption)
 			.addStringOption((o) =>
 				describe(
 					o,
@@ -171,6 +180,8 @@ const data = describe(
 					.setRequired(true)
 					.setMaxLength(500)
 			)
+			.addStringOption(sessionOption)
+			.addStringOption(turnOption)
 	)
 	.addSubcommand((c) =>
 		describe(
@@ -225,8 +236,8 @@ const data = describe(
 							'대기열 끝에 조건을 추가합니다.',
 							'キューの末尾に条件を追加します。'
 						]
-					).addStringOption(sessionOption)
-				)
+					)
+				).addStringOption(sessionOption)
 			)
 			.addSubcommand((c) =>
 				conditionOptions(
@@ -238,10 +249,8 @@ const data = describe(
 							'대기 중인 조건을 수정합니다.',
 							'待機中の条件を編集します。'
 						]
-					)
-						.addStringOption(sessionOption)
-						.addStringOption(entryOption)
-				)
+					).addStringOption(entryOption)
+				).addStringOption(sessionOption)
 			)
 			.addSubcommand((c) =>
 				describe(
@@ -253,8 +262,8 @@ const data = describe(
 						'待機中の条件を削除します。'
 					]
 				)
-					.addStringOption(sessionOption)
 					.addStringOption(entryOption)
+					.addStringOption(sessionOption)
 			)
 			.addSubcommand((c) =>
 				describe(
@@ -266,7 +275,6 @@ const data = describe(
 						'条件のキュー内の順番を変更します。'
 					]
 				)
-					.addStringOption(sessionOption)
 					.addStringOption(entryOption)
 					.addIntegerOption((o) =>
 						describe(
@@ -281,6 +289,7 @@ const data = describe(
 							.setRequired(true)
 							.setMinValue(1)
 					)
+					.addStringOption(sessionOption)
 			)
 	);
 
@@ -302,16 +311,117 @@ function renderQueue(view: SessionView, language: Language) {
 	};
 }
 
+function gameLabel(game: Awaited<ReturnType<typeof listSessions>>[number], language: Language) {
+	return `${game.ownerName} · ${statusLabel(game.status, language)} · #${game.sequence}`.slice(
+		0,
+		100
+	);
+}
+
+async function gamePicker(guildId: string, userId: string, language: Language, page = 0) {
+	const [games, selected] = await Promise.all([
+		listSessions(guildId),
+		readDiscordContext(guildId, userId)
+	]);
+	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
+	const size = 25;
+	page = Math.min(Math.max(page, 0), Math.max(0, Math.ceil(games.length / size) - 1));
+	const components: (
+		| ActionRowBuilder<StringSelectMenuBuilder>
+		| ActionRowBuilder<ButtonBuilder>
+	)[] = [];
+	if (games.length)
+		components.push(
+			new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+				new StringSelectMenuBuilder()
+					.setCustomId('cbp:select')
+					.setPlaceholder(t('Choose a game', '게임 선택', 'ゲームを選択'))
+					.addOptions(
+						games.slice(page * size, (page + 1) * size).map((game) => ({
+							label: game.title,
+							description: gameLabel(game, language),
+							value: game.id,
+							default: game.id === selected
+						}))
+					)
+			)
+		);
+	if (games.length > size)
+		components.push(
+			new ActionRowBuilder<ButtonBuilder>().addComponents(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Secondary)
+					.setCustomId(`cbp:games:${page - 1}`)
+					.setLabel(t('Previous', '이전', '前へ'))
+					.setDisabled(page === 0),
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Secondary)
+					.setCustomId(`cbp:games:${page + 1}`)
+					.setLabel(t('Next', '다음', '次へ'))
+					.setDisabled((page + 1) * size >= games.length)
+			)
+		);
+	const current = games.find((game) => game.id === selected);
+	if (current)
+		components.push(
+			new ActionRowBuilder<ButtonBuilder>().addComponents(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Primary)
+					.setCustomId(`cbp:refresh:${current.id}`)
+					.setLabel(t('Resume selected game', '선택한 게임 열기', '選択したゲームを開く'))
+			)
+		);
+	return {
+		content: games.length
+			? t(
+					'Choose an open game by name.',
+					'열려 있는 게임을 이름으로 선택하세요.',
+					'開催中のゲームを名前で選択してください。'
+				) +
+				(current
+					? `
+${t('Selected', '선택 중', '選択中')} · **${escapeMarkdown(current.title)}**`
+					: '')
+			: t('No open games.', '열려 있는 게임이 없습니다.', '開催中のゲームはありません。'),
+		components,
+		allowedMentions: { parse: [] as [] }
+	};
+}
+
+async function autocomplete(interaction: AutocompleteInteraction) {
+	if (!interaction.guildId || interaction.options.getFocused(true).name !== 'game') {
+		await interaction.respond([]);
+		return;
+	}
+	await verifiedActor(interaction.guildId, interaction.user.id, {
+		allowCached: true,
+		management: false
+	});
+	const search = interaction.options.getFocused().toLowerCase();
+	const language = getLanguage(interaction.locale);
+	const games = await listSessions(interaction.guildId);
+	await interaction.respond(
+		games
+			.filter((game) => game.title.toLowerCase().includes(search))
+			.slice(0, 25)
+			.map((game) => ({
+				name: `${game.title} · ${gameLabel(game, language)}`.slice(0, 100),
+				value: game.id
+			}))
+	);
+}
+
 function personalPanel(view: SessionView, language: Language, canManage: boolean) {
 	const p = view.personal!;
 	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
 	const lines = [
+		`**${escapeMarkdown(view.title)}**`,
 		`**${t('Fluer balance', 'Fluer 잔액', 'Fluer残高')}** ${p.balance} ƒ`,
 		`${t('Wagered today', '오늘 베팅액', '今日のベット額')} ${p.wagered} ƒ`,
 		`${t('Committed / maximum additional', '현재 지불액 / 최대 추가 부담액', '支払済み / 最大追加負担')} ${p.committed} / ${p.maximumAdditional} ƒ`,
 		`${t('Purchase rate', '구매율', '購入率')} ${p.purchaseRate} ƒ/${p.currencyUnit}`,
 		view.round
-			? `${t('Stage', '베팅 단계', 'ベット段階')} ${view.round.stage} · N = ${view.round.counter} · ${view.round.target} ƒ · \`${view.round.token}\``
+			? `${t('Stage', '베팅 단계', 'ベット段階')} ${view.round.stage} · N = ${view.round.counter} · ${view.round.target} ƒ`
 			: ''
 	];
 	if (view.actions.some((action) => action.action === 'ALL_IN' && action.eligible))
@@ -322,9 +432,82 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				'オールイン後は勝者の資格を保ち、追加の手番はありません。'
 			)
 		);
+	const host = canManage || view.ownerId === view.userId;
+	const round = view.round;
+	if (round) lines.push(statusLabel(round.status, language));
+	if (round?.status === 'SETTLED') {
+		const payouts = view.participants.filter((player) => player.payout !== null);
+		lines.push(payouts.map((player) => `<@${player.userId}> +${player.payout} ƒ`).join(' · '));
+	}
+	if (!view.active && !view.ended) {
+		lines.push(
+			`${t('Joined', '참가', '参加')} · ${view.lobby.length} · ${p.joined ? t('You are in', '참가 중', '参加中') : t('You have not joined', '참가 전', '未参加')}`
+		);
+		const condition = view.upcoming?.condition;
+		if (condition)
+			lines.push(
+				`${t('Next round', '다음 판', '次のラウンド')} · ${condition.baseAmount} ƒ · Jump ×${condition.multiplier} · N≤${condition.maxCounter}`
+			);
+	}
+	if (round?.allCalled) lines.push(`**✓ ${t('All called', '전원 콜', '全員コール')}**`);
+	if (round?.turnUserId)
+		lines.push(
+			`${t('Turn', '차례', '手番')} · <@${round.turnUserId}>${round.turnDeadline ? ` · <t:${Math.ceil(round.turnDeadline / 1000)}:R>` : ''}`
+		);
+	const components: (
+		| ActionRowBuilder<ButtonBuilder>
+		| ActionRowBuilder<StringSelectMenuBuilder>
+	)[] = personalButtons(view, language, host);
+	const controls = new ActionRowBuilder<ButtonBuilder>().addComponents(
+		new ButtonBuilder()
+			.setStyle(ButtonStyle.Secondary)
+			.setCustomId('cbp:games:0')
+			.setLabel(t('Open games', '게임 목록', 'ゲーム一覧')),
+		new ButtonBuilder()
+			.setStyle(ButtonStyle.Secondary)
+			.setCustomId(`cbp:refresh:${view.id}`)
+			.setLabel(t('Refresh', '새로고침', '更新')),
+		new ButtonBuilder()
+			.setStyle(ButtonStyle.Secondary)
+			.setCustomId(`cbp:queue:${view.id}`)
+			.setLabel(t('Conditions', '판 조건', '条件'))
+	);
+	if (host && view.active && round)
+		controls.addComponents(
+			new ButtonBuilder()
+				.setStyle(ButtonStyle.Danger)
+				.setCustomId(`cbp:cancel:${view.id}:${round.token}`)
+				.setLabel(t('Cancel round', '판 무효화', 'ラウンド取消'))
+		);
+	if (view.ownerId === view.userId && !view.ended)
+		controls.addComponents(
+			new ButtonBuilder()
+				.setStyle(ButtonStyle.Secondary)
+				.setCustomId(`cbp:condition:${view.id}:${view.version}`)
+				.setLabel(t('Add condition', '판 조건 추가', '条件追加'))
+		);
+	if (host && (round?.status === 'BETTING_CLOSED' || round?.status === 'SETTLEMENT_PENDING')) {
+		const winners = view.participants.filter((player) => !player.folded);
+		if (winners.length)
+			components.push(
+				new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+					new StringSelectMenuBuilder()
+						.setCustomId(`cbp:winners:${view.id}:${round.token}`)
+						.setPlaceholder(
+							t('Select winners and settle', '승자 선택 및 즉시 정산', '勝者の選択と精算')
+						)
+						.setMaxValues(winners.length)
+						.addOptions(
+							winners.map((player) => ({ label: player.name.slice(0, 100), value: player.userId }))
+						)
+				)
+			);
+	}
+	components.push(controls);
+
 	return {
 		content: lines.filter(Boolean).join('\n'),
-		components: personalButtons(view, language, canManage || view.ownerId === view.userId),
+		components,
 		allowedMentions: { parse: [] as [] }
 	};
 }
@@ -351,35 +534,31 @@ async function execute(interaction: ChatInputCommandInteraction) {
 				interaction.id
 			);
 			publishBettingUpdate(guildId, id);
+			await selectDiscordContext(guildId, userId, id);
 			await interaction.editReply(
-				`${t('Game created', '게임 개설 완료', 'ゲームを作成しました')} · \`${id}\`${dashboardLink(guildId, id) ? ` · ${dashboardLink(guildId, id)}` : ''}`
+				personalPanel(
+					await sessionView({ guildId, sessionId: id }, userId),
+					language,
+					actor.canManage
+				)
 			);
 			return;
 		}
-		const sessionId = interaction.options.getString('game');
-		if (command === 'dashboard' && !sessionId && !interaction.options.getBoolean('publish')) {
-			const sessions = await listSessions(guildId);
-			const content = sessions
-				.slice(0, 12)
-				.map(
-					(s) =>
-						`${s.title.slice(0, 32)} · \`${s.id}\` · #${s.sequence} · ${statusLabel(s.status, language)} · ${s.participantCount} · ${s.pot} ƒ`
-				)
-				.join('\n');
-			await interaction.editReply({
-				content:
-					content || t('No games yet.', '아직 개설된 게임이 없습니다.', 'ゲームはまだありません。'),
-				allowedMentions: { parse: [] }
-			});
+		const explicitGame = interaction.options.getString('game');
+		const sessionId = explicitGame ?? (await readDiscordContext(guildId, userId));
+		if (
+			!sessionId ||
+			(command === 'dashboard' && !explicitGame && !interaction.options.getBoolean('publish'))
+		) {
+			await interaction.editReply(await gamePicker(guildId, userId, language));
 			return;
 		}
-		if (!sessionId) throw new CbpError('invalid');
 		const key = { guildId, sessionId };
 		const action = command.toUpperCase().replace('-', '_') as BettingAction;
 		if (!group && ACTIONS.includes(action)) {
 			await applyMutation(actor, sessionId, interaction.id, {
 				operation: 'act',
-				turn: interaction.options.getString('turn', true),
+				turn: interaction.options.getString('turn') ?? (await sessionView(key)).round?.token ?? '',
 				action
 			});
 			await interaction.editReply(
@@ -390,7 +569,8 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		const view = await sessionView(key, userId);
 		if (command === 'dashboard') {
 			if (!interaction.options.getBoolean('publish')) {
-				await interaction.editReply(publicDashboard(guildId, view, language));
+				await selectDiscordContext(guildId, userId, sessionId);
+				await interaction.editReply(personalPanel(view, language, actor.canManage));
 				return;
 			}
 			if (view.ownerId !== userId && !actor.canManage) throw new CbpError('permission');
@@ -424,11 +604,9 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		}
 		const input = await readMutation(interaction, actor, sessionId, view, command, group);
 		await applyMutation(actor, sessionId, interaction.id, input);
-		const updated = await sessionView(key);
-		await interaction.editReply({
-			content: `${t('Game updated.', '게임이 갱신되었습니다.', 'ゲームを更新しました。')}${updated.round ? ` · \`${updated.round.token}\`` : ''}`,
-			allowedMentions: { parse: [] }
-		});
+		await interaction.editReply(
+			personalPanel(await sessionView(key, userId), language, actor.canManage)
+		);
 	} catch (error) {
 		const message = errorMessage(error, language);
 		if (!message) throw error;
@@ -478,7 +656,7 @@ async function readMutation(
 		case 'result':
 			return {
 				operation: command,
-				turn: options.getString('turn', true),
+				turn: options.getString('turn') ?? view.round?.token ?? '',
 				winners: options
 					.getString('winners', true)
 					.trim()
@@ -487,48 +665,170 @@ async function readMutation(
 			};
 		case 'settle':
 		case 'cancel':
-			return { operation: command, turn: options.getString('turn', true) };
+			return { operation: command, turn: options.getString('turn') ?? view.round?.token ?? '' };
 		default:
 			throw new CbpError('invalid');
 	}
 }
 
+function conditionModal(sessionId: string, version: string, language: Language) {
+	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
+	return new ModalBuilder()
+		.setCustomId(`cbp:condition:${sessionId}:${version}`)
+		.setTitle(t('Add round condition', '판 조건 추가', 'ラウンド条件を追加'))
+		.addComponents(
+			new ActionRowBuilder<TextInputBuilder>().addComponents(
+				new TextInputBuilder()
+					.setCustomId('base')
+					.setStyle(TextInputStyle.Short)
+					.setLabel(t('Base stake (Fluer)', '기본금 (Fluer)', '基本額 (Fluer)'))
+					.setMaxLength(20)
+			),
+			new ActionRowBuilder<TextInputBuilder>().addComponents(
+				new TextInputBuilder()
+					.setCustomId('multiplier')
+					.setStyle(TextInputStyle.Short)
+					.setLabel(t('Jump multiplier', 'Jump 배수', 'Jump倍率'))
+					.setMaxLength(12)
+					.setValue('2')
+			),
+			new ActionRowBuilder<TextInputBuilder>().addComponents(
+				new TextInputBuilder()
+					.setCustomId('max-counter')
+					.setStyle(TextInputStyle.Short)
+					.setLabel(t('Maximum counter', '최대 카운터', '最大カウンター'))
+					.setMaxLength(2)
+					.setValue('6')
+			)
+		);
+}
+
+export async function handleCbpModal(interaction: ModalSubmitInteraction) {
+	if (!interaction.customId.startsWith('cbp:condition:')) return false;
+	const [, , sessionId, version] = interaction.customId.split(':');
+	const language = getLanguage(interaction.locale);
+	if (!interaction.isFromMessage()) return false;
+	await interaction.deferUpdate();
+	try {
+		if (!interaction.guildId) throw new CbpError('membership');
+		const actor = await verifiedActor(interaction.guildId, interaction.user.id);
+		const maxCounter = interaction.fields.getTextInputValue('max-counter').trim();
+		if (!/^\d{1,2}$/.test(maxCounter)) throw new CbpError('invalid');
+		await applyMutation(actor, sessionId, interaction.id, {
+			operation: 'queue-add',
+			version: Number(version),
+			base: interaction.fields.getTextInputValue('base').trim(),
+			multiplier: interaction.fields.getTextInputValue('multiplier').trim(),
+			maxCounter: Number(maxCounter)
+		});
+		const view = await sessionView({ guildId: actor.guildId, sessionId }, actor.userId);
+		await interaction.editReply(personalPanel(view, language, actor.canManage));
+	} catch (error) {
+		const message = errorMessage(error, language);
+		if (!message) throw error;
+		await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
+	}
+	return true;
+}
+
+export async function handleCbpSelect(interaction: StringSelectMenuInteraction) {
+	const [prefix, operation, sessionId, sequence, revision] = interaction.customId.split(':');
+	if (prefix !== 'cbp' || !['select', 'winners'].includes(operation)) return false;
+	const language = getLanguage(interaction.locale);
+	await interaction.deferUpdate();
+	try {
+		if (!interaction.guildId) throw new CbpError('membership');
+		const actor = await verifiedActor(interaction.guildId, interaction.user.id);
+		const { guildId, userId } = actor;
+		const id = operation === 'select' ? interaction.values[0] : sessionId;
+		if (operation === 'select') await selectDiscordContext(guildId, userId, id);
+		else
+			await applyMutation(actor, id, interaction.id, {
+				operation: 'result',
+				winners: interaction.values,
+				turn: `${sequence}:${revision}`
+			});
+		await interaction.editReply(
+			personalPanel(
+				await sessionView({ guildId, sessionId: id }, userId),
+				language,
+				actor.canManage
+			)
+		);
+	} catch (error) {
+		const message = errorMessage(error, language);
+		if (!message) throw error;
+		await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
+	}
+	return true;
+}
+
 export async function handleCbpButton(interaction: ButtonInteraction) {
 	const [prefix, operation, sessionId, sequence, revision, rawAction] =
 		interaction.customId.split(':');
+	if (prefix === 'cbp' && operation === 'condition') {
+		await interaction.showModal(
+			conditionModal(sessionId, sequence, getLanguage(interaction.locale))
+		);
+		return true;
+	}
+	const publicButton = operation === 'panel' || operation === 'queue';
 	if (
 		prefix !== 'cbp' ||
-		!['panel', 'queue', 'act', 'advance', 'finish', 'end'].includes(operation)
+		![
+			'panel',
+			'queue',
+			'games',
+			'refresh',
+			'act',
+			'advance',
+			'finish',
+			'end',
+			'join',
+			'leave',
+			'start',
+			'cancel'
+		].includes(operation)
 	)
 		return false;
 	const language = getLanguage(interaction.locale);
-	const editPanel = ['act', 'advance', 'finish', 'end'].includes(operation);
-	if (editPanel) await interaction.deferUpdate();
-	else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	if (publicButton) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+	else await interaction.deferUpdate();
 	try {
 		if (!interaction.guildId) throw new CbpError('membership');
 		const actor = await verifiedActor(interaction.guildId, interaction.user.id);
 		const key = { guildId: actor.guildId, sessionId };
+		if (operation === 'games') {
+			await interaction.editReply(
+				await gamePicker(actor.guildId, actor.userId, language, Number(sessionId))
+			);
+			return true;
+		}
+		const turn = `${sequence}:${revision}`;
+		let mutation: Mutation | undefined;
 		if (operation === 'act') {
 			const action = rawAction as BettingAction;
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
-			await applyMutation(actor, sessionId, interaction.id, {
-				operation: 'act',
-				action,
-				turn: `${sequence}:${revision}`
-			});
-		} else if (operation === 'end') {
-			await applyMutation(actor, sessionId, interaction.id, {
-				operation,
-				version: Number(sequence)
-			});
-		} else if (operation === 'advance' || operation === 'finish') {
-			await applyMutation(actor, sessionId, interaction.id, {
-				operation,
-				turn: `${sequence}:${revision}`
-			});
+			mutation = { operation, action, turn };
+		} else if (operation === 'end') mutation = { operation, version: Number(sequence) };
+		else if (operation === 'join' || operation === 'leave')
+			mutation = { operation, sequence: Number(sequence) };
+		else if (operation === 'start') mutation = await startInput(actor, sessionId, Number(sequence));
+		else if (operation === 'advance' || operation === 'finish' || operation === 'cancel')
+			mutation = { operation, turn };
+		if (mutation) {
+			// A participant can join straight from a published dashboard without using a slash command.
+			if (operation === 'join')
+				await ensureUser(
+					actor.userId,
+					interaction.user.globalName || interaction.user.username,
+					interaction.user.displayAvatarURL()
+				);
+			await applyMutation(actor, sessionId, interaction.id, mutation);
 		}
 		const view = await sessionView(key, actor.userId);
+		if (operation === 'panel' && !view.ended)
+			await selectDiscordContext(actor.guildId, actor.userId, sessionId);
 		await interaction.editReply(
 			operation === 'queue'
 				? renderQueue(view, language)
@@ -537,10 +837,10 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 	} catch (error) {
 		const message = errorMessage(error, language);
 		if (!message) throw error;
-		if (editPanel) await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
-		else await interaction.editReply(message);
+		if (publicButton) await interaction.editReply(message);
+		else await interaction.followUp({ content: message, flags: MessageFlags.Ephemeral });
 	}
 	return true;
 }
 
-export default { data, execute };
+export default { data, execute, autocomplete };

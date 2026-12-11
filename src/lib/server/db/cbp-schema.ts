@@ -126,6 +126,13 @@ export const CBP_TABLES = [
 		INDEX cbp_turn_deadlines (status, turn_deadline_at),
 		FOREIGN KEY (guild_id, session_id) REFERENCES cbp_sessions(guild_id, id)
 	) ENGINE=InnoDB`,
+	`CREATE TABLE IF NOT EXISTS cbp_discord_contexts (
+		guild_id VARCHAR(255) NOT NULL,
+		user_id VARCHAR(255) NOT NULL,
+		session_id CHAR(36) NOT NULL,
+		PRIMARY KEY (guild_id, user_id),
+		FOREIGN KEY (guild_id, session_id) REFERENCES cbp_sessions(guild_id, id) ON DELETE CASCADE
+	) ENGINE=InnoDB`,
 	`CREATE TABLE IF NOT EXISTS cbp_participants (
 		guild_id VARCHAR(255) NOT NULL,
 		session_id CHAR(36) NOT NULL,

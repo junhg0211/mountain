@@ -186,6 +186,11 @@
 							>
 						{/if}
 					</header>
+					{#if round.allCalled}
+						<p class="notice" role="status">
+							✓ 전원 콜 · 남은 플레이어가 현재 베팅액을 맞췄습니다.
+						</p>
+					{/if}
 					<div class="round-score">
 						<div class="counter">
 							<span>현재 카운터</span>

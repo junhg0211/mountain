@@ -1,3 +1,4 @@
+import type { RESTPostAPIChannelMessageJSONBody } from 'discord.js';
 import { getNotificationChannel } from '$lib/server/db/guild-settings';
 
 export async function sendTransactionNotification(guildId: string, content: string): Promise<void> {
@@ -27,7 +28,8 @@ export async function sendTransactionNotification(guildId: string, content: stri
 export async function sendUserMentionNotification(
 	guildId: string,
 	content: string,
-	userIds: string[]
+	userIds: string[],
+	components?: RESTPostAPIChannelMessageJSONBody['components']
 ): Promise<boolean> {
 	const channelId = await getNotificationChannel(guildId);
 	if (!channelId || !process.env.BOT_TOKEN || !content.trim() || !userIds.length) return false;
@@ -40,6 +42,7 @@ export async function sendUserMentionNotification(
 			},
 			body: JSON.stringify({
 				content: content.trim(),
+				components,
 				allowed_mentions: { parse: [], users: userIds }
 			})
 		});
