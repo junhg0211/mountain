@@ -1,12 +1,11 @@
 # Fluer and Counter-based Betting Protocol
 
 The `/bets` dashboard and the Discord `/bet` command use the same CBP service. Balances, policy,
-and sessions are scoped to the Discord server. An existing attendance claim grants
-the guild's TOKUN reward and the Fluer reward in one transaction.
+and sessions are scoped to the Discord server. Attendance awards the guild's regular currency.
+Fluer is available for purchase using that currency.
 
 | Policy | Initial value |
 | --- | --- |
-| Daily attendance reward | 10,000 ƒ |
 | Purchase lot | 10,000 ƒ |
 | Fixed purchase rate | 50,000 ƒ per TOKUN |
 | Default purchase price | 0.20 TOKUN |

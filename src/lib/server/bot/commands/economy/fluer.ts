@@ -156,8 +156,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 			lines.push(
 				`${t('Purchase rate', '구매율', '購入率')} ${wallet.purchaseRate} ƒ/${wallet.currencyUnit} · ${wallet.rateUpdatedAt}`,
 				`${t('Purchase lot', '구매 단위', '購入単位')} ${wallet.purchasePrice} ${wallet.currencyUnit} → ${wallet.purchaseQuantity} ƒ`,
-				`${t('Attendance reward', '출석 보상', '出席報酬')} ${wallet.attendanceReward} ƒ`,
-				`${t('Supply / minted / burned', '유통 / 발행 / 소각', '流通 / 発行 / 焼却')} ${wallet.totalSupply} / ${wallet.totalMinted} / ${wallet.totalBurned} ƒ`,
+				`${t('Total supply', '총유통량', '総流通量')} ${wallet.totalSupply} ƒ`,
 				t(
 					`Settlements burn ${SETTLEMENT_BURN_PERCENT}% of escrow. Conversion back is unavailable.`,
 					`정산 시 판돈의 ${SETTLEMENT_BURN_PERCENT}%를 소각합니다. 역환전은 불가능합니다.`,

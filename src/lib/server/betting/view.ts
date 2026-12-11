@@ -54,14 +54,11 @@ async function fluerDetails(
 		purchaseRate: String(policy.purchaseRate),
 		currencyUnit,
 		rateUpdatedAt: policy.rateUpdatedAt,
-		attendanceReward: String(policy.attendanceReward),
 		purchaseQuantity: String(policy.purchaseQuantity),
 		purchasePrice: purchasePrice(policy),
 		purchaseEnabled: policy.purchaseEnabled,
 		defaultMultiplier: policy.defaultMultiplier,
-		totalSupply: String(policy.totalSupply),
-		totalMinted: String(policy.totalMinted),
-		totalBurned: String(policy.totalBurned)
+		totalSupply: String(policy.totalSupply)
 	};
 }
 

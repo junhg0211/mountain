@@ -80,10 +80,13 @@ integration(
 			Array.from({ length: 6 }, () => claimAttendance(guildId, a))
 		);
 		expect(claims.filter((claim) => claim.status === 'fulfilled')).toHaveLength(1);
-		expect(await readWallet(db, guildId, a)).toBe(10_000n);
+		expect(await readWallet(db, guildId, a)).toBe(0n);
 		expect(await getOrCreateBalance(guildId, a)).toBe('1.00');
 
-		expect((await fluerOverview(guildId, a)).currencyUnit).toBe(DEFAULT_CURRENCY_UNIT);
+		expect(await fluerOverview(guildId, a)).toMatchObject({
+			currencyUnit: DEFAULT_CURRENCY_UNIT,
+			totalSupply: '0'
+		});
 		await setCurrencyUnit(guildId, '산코인');
 		expect(await fluerOverview(guildId, a)).toMatchObject({
 			currencyUnit: '산코인',
@@ -95,7 +98,7 @@ integration(
 			Array.from({ length: 4 }, () => confirmFluerPurchase(guildId, a, quote.id))
 		);
 		expect(receipts).toEqual(Array(4).fill({ quantity: '10000', price: '0.20' }));
-		expect(await readWallet(db, guildId, a)).toBe(20_000n);
+		expect(await readWallet(db, guildId, a)).toBe(10_000n);
 		expect(await getOrCreateBalance(guildId, a)).toBe('0.80');
 		const [burn] = await db`
 		SELECT t.sender_id, t.recipient_id, t.amount, t.transaction_type
@@ -126,7 +129,7 @@ integration(
 			claimAttendance(guildId, c),
 			confirmFluerPurchase(guildId, c, simultaneous.id)
 		]);
-		expect(await readWallet(db, guildId, c)).toBe(20_000n);
+		expect(await readWallet(db, guildId, c)).toBe(10_000n);
 		expect(await getOrCreateBalance(guildId, c)).toBe('1.80');
 
 		const supply = await readPolicy(db, guildId);
@@ -135,7 +138,7 @@ integration(
 			transferFluer(guildId, a, b, '9000', transferId),
 			transferFluer(guildId, a, b, '9000', transferId)
 		]);
-		expect(await readWallet(db, guildId, a)).toBe(11_000n);
+		expect(await readWallet(db, guildId, a)).toBe(1_000n);
 		expect(await readWallet(db, guildId, b)).toBe(9_000n);
 		expect((await readPolicy(db, guildId)).totalSupply).toBe(supply.totalSupply);
 		expect(await getOrCreateBalance(guildId, b)).toBe('0.00');
@@ -145,7 +148,7 @@ integration(
 		const overflowing = await createFluerQuote(guildId, c);
 		await expect(confirmFluerPurchase(guildId, c, overflowing.id)).rejects.toThrow('range');
 		expect(await getOrCreateBalance(guildId, c)).toBe('1.80');
-		expect(await readWallet(db, guildId, c)).toBe(20_000n);
+		expect(await readWallet(db, guildId, c)).toBe(10_000n);
 		await db`UPDATE fluer_policy SET purchase_enabled=FALSE WHERE guild_id=${guildId}`;
 		await expect(createFluerQuote(guildId, a)).rejects.toThrow('purchase-disabled');
 	},

@@ -3,22 +3,28 @@
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import Live from '$lib/components/CbpLive.svelte';
 	import FluerAmount from '$lib/components/FluerAmount.svelte';
+	import GuildMemberPicker, {
+		type GuildMemberChoice
+	} from '$lib/components/GuildMemberPicker.svelte';
 	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
 
 	let { data, form } = $props();
 	let pending = $state(false);
+	let selectedRecipient = $state<GuildMemberChoice | null>(null);
+	let transferReset = $state(0);
 	const endedDate = new Intl.DateTimeFormat('ko-KR', {
 		dateStyle: 'medium',
 		timeZone: 'Asia/Seoul'
 	});
 	let actionUrl = $derived((action: string) => `?/${action}&guild=${data.guildId}`);
-	const submit: SubmitFunction = ({ cancel }) => {
+	const submit: SubmitFunction = ({ cancel, formData }) => {
 		if (pending) return cancel();
 		pending = true;
-		return async ({ update }) => {
+		return async ({ update, result }) => {
 			try {
 				await update();
+				if (result.type === 'success' && formData.has('recipient')) transferReset++;
 			} finally {
 				pending = false;
 			}
@@ -107,7 +113,7 @@
 				</dl>
 
 				<div class="wallet-policy">
-					<p>출석 보상 <strong><FluerAmount value={data.personal.attendanceReward} /></strong></p>
+					<p>총유통량 <strong><FluerAmount value={data.personal.totalSupply} /></strong></p>
 					{#if data.personal.purchaseLimit !== null}
 						<p>
 							일일 구매 한도 <strong><FluerAmount value={data.personal.purchaseLimit} /></strong>
@@ -152,33 +158,19 @@
 							class="form-inline"
 						>
 							{@render formKeys(true)}
-							<label
-								>받는 사람 Discord ID
-								<input name="recipient" inputmode="numeric" pattern={'[0-9]{17,20}'} required />
-							</label>
+							{#key transferReset}
+								<GuildMemberPicker
+									guildId={data.guildId}
+									name="recipient"
+									bind:selected={selectedRecipient}
+								/>
+							{/key}
 							<label
 								>보낼 Fluer
 								<input name="amount" inputmode="numeric" pattern={'[1-9][0-9]{0,19}'} required />
 							</label>
-							<button disabled={pending}>송금</button>
+							<button disabled={pending || !selectedRecipient}>송금</button>
 						</form>
-					</details>
-					<details>
-						<summary>Fluer 유통량</summary>
-						<dl class="compact-metrics">
-							<div>
-								<dt>총유통량</dt>
-								<dd><FluerAmount value={data.personal.totalSupply} /></dd>
-							</div>
-							<div>
-								<dt>누적 발행</dt>
-								<dd><FluerAmount value={data.personal.totalMinted} /></dd>
-							</div>
-							<div>
-								<dt>누적 소각</dt>
-								<dd><FluerAmount value={data.personal.totalBurned} /></dd>
-							</div>
-						</dl>
 					</details>
 				</div>
 			</section>

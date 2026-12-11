@@ -1,6 +1,6 @@
 import { getDB } from '$lib/server/db';
+import { lockPolicy } from '../economy/fluer/wallet';
 import { getKoreanAttendanceDate } from '../economy/korean-date';
-import { changeSupply, ensurePolicy, lockPolicy, moveFluer, readPolicy } from '../economy/fluer/wallet';
 
 export { getKoreanAttendanceDate };
 
@@ -81,8 +81,6 @@ async function backfillMissingStreaks(guildId: string, onlyUserId?: string) {
 export async function getAttendanceStatus(guildId: string, userId: string) {
 	const db = await getDB();
 	await backfillMissingStreaks(guildId, userId);
-	await ensurePolicy(db, guildId);
-	const policy = await readPolicy(db, guildId);
 	const date = getKoreanAttendanceDate();
 	const rows = await db`
 		SELECT COALESCE(guild_settings.attendance_reward, 0.00) AS reward,
@@ -104,7 +102,6 @@ export async function getAttendanceStatus(guildId: string, userId: string) {
 	return {
 		date,
 		reward: formatMoney(rows[0]?.reward || 0),
-		fluerReward: String(policy.attendanceReward),
 		claimed: Boolean(rows[0]?.claimed),
 		currentStreak: Number(rows[0]?.current_streak || 0),
 		longestStreak: Number(rows[0]?.longest_streak || 0)
@@ -141,7 +138,8 @@ export async function getAttendanceLeaderboard(guildId: string, limit = 10) {
 export async function claimAttendance(guildId: string, userId: string) {
 	const db = await getDB();
 	return db.begin(async (tx) => {
-		const policy = await lockPolicy(tx, guildId);
+		// Keep attendance credits ordered with Fluer purchases that debit the same accounts.
+		await lockPolicy(tx, guildId);
 		const date = getKoreanAttendanceDate();
 		const settings = await tx`
 			SELECT attendance_reward FROM guild_settings WHERE guild_id=${guildId} LIMIT 1
@@ -203,17 +201,12 @@ export async function claimAttendance(guildId: string, userId: string) {
 			INSERT INTO transactions (guild_id, sender_id, recipient_id, amount, transaction_type)
 			VALUES (${guildId}, ${null}, ${userId}, ${reward}, 'attendance')
 		`;
-		if (policy.attendanceReward > 0n) {
-			await moveFluer(tx, guildId, userId, policy.attendanceReward, 'ATTENDANCE', date);
-			await changeSupply(tx, guildId, policy, policy.attendanceReward);
-		}
 		const balances = await tx`
 			SELECT balance FROM accounts WHERE guild_id=${guildId} AND user_id=${userId} LIMIT 1
 		`;
 		return {
 			date,
 			reward,
-			fluerReward: String(policy.attendanceReward),
 			balance: formatMoney(balances[0].balance),
 			currentStreak,
 			longestStreak

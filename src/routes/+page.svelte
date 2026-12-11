@@ -1,5 +1,7 @@
 <script lang="ts">
-	import FluerAmount from '$lib/components/FluerAmount.svelte';
+	import GuildMemberPicker, {
+		type GuildMemberChoice
+	} from '$lib/components/GuildMemberPicker.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import ExchangeRateChart from '$lib/components/ExchangeRateChart.svelte';
 	import { formatMoneyDisplay, formatSignificantDigits } from '$lib/economy/money-display';
@@ -8,17 +10,11 @@
 	const selectedGuild = $derived(
 		data.guilds.find((guild: { id: string }) => guild.id === data.selectedGuildId)
 	);
-	type Member = { id: string; username: string; avatarUrl: string | null };
-	let memberQuery = $state('');
-	let memberResults = $state<Member[]>([]);
-	let selectedRecipient = $state<Member | null>(null);
+	let selectedRecipient = $state<GuildMemberChoice | null>(null);
 	let transferAmount = $state('');
 	let transferConfirmationOpen = $state(false);
 	let transferForm = $state<HTMLFormElement>();
 	let transferConfirmed = false;
-	let searching = $state(false);
-	let searchSequence = 0;
-	let searchTimer: ReturnType<typeof setTimeout>;
 	type InventoryEntry = (typeof data.inventory)[number];
 	let itemUseConfirmationOpen = $state(false);
 	let itemUseForm = $state<HTMLFormElement>();
@@ -28,34 +24,6 @@
 	let discardForm = $state<HTMLFormElement>();
 	let itemToDiscard = $state<InventoryEntry | null>(null);
 	let discardConfirmed = false;
-	function scheduleMemberSearch() {
-		selectedRecipient = null;
-		clearTimeout(searchTimer);
-		searchTimer = setTimeout(searchMembers, 250);
-	}
-	async function searchMembers() {
-		selectedRecipient = null;
-		const query = memberQuery.trim();
-		const sequence = ++searchSequence;
-		if (!selectedGuild || !query) {
-			memberResults = [];
-			return;
-		}
-		searching = true;
-		const response = await fetch(
-			`/api/guilds/${selectedGuild.id}/members?q=${encodeURIComponent(query)}`
-		);
-		const body = response.ok ? await response.json() : { members: [] };
-		if (sequence === searchSequence) {
-			memberResults = body.members;
-			searching = false;
-		}
-	}
-	function chooseMember(member: Member) {
-		selectedRecipient = member;
-		memberQuery = member.username;
-		memberResults = [];
-	}
 	function confirmTransfer(event: SubmitEvent) {
 		if (transferConfirmed) {
 			transferConfirmed = false;
@@ -469,7 +437,8 @@
 									<span>최장 연속 <b>{data.attendance.longestStreak}일</b></span>
 								</div>
 								<strong>{formatMoneyDisplay(data.attendance.reward)}</strong><span
-									>{selectedGuild.currencyUnit} + <FluerAmount value={data.attendance.fluerReward} /></span>
+									>{selectedGuild.currencyUnit}</span
+								>
 								<form method="POST" action={`?/attendance&guild=${selectedGuild.id}`}>
 									<input type="hidden" name="guildId" value={selectedGuild.id} />
 									<button disabled={data.attendance.claimed}
@@ -599,39 +568,12 @@
 						onsubmit={confirmTransfer}
 					>
 						<input type="hidden" name="guildId" value={selectedGuild.id} />
-						<label class="member-search"
-							>받는 사람<input
-								bind:value={memberQuery}
-								oninput={scheduleMemberSearch}
-								autocomplete="off"
-								placeholder="닉네임 또는 사용자 이름 검색"
-							/><input
-								type="hidden"
-								name="recipientId"
-								value={selectedRecipient?.id || ''}
-							/>{#if searching}<span class="search-state">검색 중…</span
-								>{/if}{#if memberResults.length}<div class="results">
-									{#each memberResults as member}<button
-											type="button"
-											onclick={() => chooseMember(member)}
-											>{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i
-													>{member.username.slice(0, 1)}</i
-												>{/if}<span>{member.username}</span></button
-										>{/each}
-								</div>{/if}</label
-						>
-						{#if selectedRecipient}<div class="selected-user">
-								{#if selectedRecipient.avatarUrl}<img
-										src={selectedRecipient.avatarUrl}
-										alt=""
-									/>{:else}<i>{selectedRecipient.username.slice(0, 1)}</i>{/if}
-								<div>
-									<small>선택된 사용자</small><strong>{selectedRecipient.username}</strong><code
-										>{selectedRecipient.id}</code
-									>
-								</div>
-								<span>선택됨 ✓</span>
-							</div>{/if}
+						<GuildMemberPicker
+							guildId={selectedGuild.id}
+							name="recipientId"
+							bind:selected={selectedRecipient}
+							showId
+						/>
 						<label
 							>금액
 							<div class="amount">
@@ -1836,90 +1778,6 @@
 		top: 11px;
 		color: #7f8796;
 		font-size: 13px;
-	}
-	.member-search {
-		position: relative;
-	}
-	.search-state {
-		position: absolute;
-		right: 12px;
-		top: 36px;
-		color: #7f8796;
-	}
-	.results {
-		position: absolute;
-		z-index: 5;
-		top: 68px;
-		left: 0;
-		right: 0;
-		background: #171a21;
-		border: 1px solid #303744;
-		border-radius: 10px;
-		padding: 5px;
-		box-shadow: 0 14px 35px #0008;
-	}
-	.results button {
-		width: 100%;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		background: transparent;
-		color: #fff;
-		text-align: left;
-	}
-	.results button:hover {
-		background: #252a34;
-	}
-	.results img,
-	.results i {
-		width: 30px;
-		height: 30px;
-		border-radius: 50%;
-	}
-	.selected-user {
-		display: flex;
-		align-items: center;
-		gap: 11px;
-		padding: 12px;
-		background: #10291f;
-		border: 1px solid #24523f;
-		border-radius: 10px;
-	}
-	.selected-user img,
-	.selected-user i {
-		width: 38px;
-		height: 38px;
-		border-radius: 50%;
-	}
-	.selected-user i {
-		display: grid;
-		place-items: center;
-		background: #7657ff;
-		font-style: normal;
-	}
-	.selected-user div {
-		display: grid;
-		gap: 1px;
-		flex: 1;
-	}
-	.selected-user small,
-	.selected-user code {
-		color: #7f9d90;
-		font-size: 10px;
-	}
-	.selected-user strong {
-		font-size: 14px;
-	}
-	.selected-user > span {
-		color: #76d9b0;
-		font-size: 11px;
-		font-weight: 750;
-	}
-	.results i {
-		display: grid;
-		place-items: center;
-		background: #7657ff;
-		font-style: normal;
 	}
 	.notice {
 		padding: 12px 16px;

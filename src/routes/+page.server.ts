@@ -425,7 +425,7 @@ export const actions: Actions = {
 			redirectToDashboard(
 				cookies,
 				guildId,
-				`출석 완료! ${formatMoneyDisplay(result.reward)} ${unit}을(를) 받았습니다. ${result.fluerReward} ƒ 지급 · 현재 ${result.currentStreak}일 연속, 최장 ${result.longestStreak}일입니다.`
+				`출석 완료! ${formatMoneyDisplay(result.reward)} ${unit}을(를) 받았습니다. · 현재 ${result.currentStreak}일 연속, 최장 ${result.longestStreak}일입니다.`
 			);
 		} catch (error) {
 			if (error instanceof AttendanceAlreadyClaimedError)

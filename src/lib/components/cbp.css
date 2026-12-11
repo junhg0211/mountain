@@ -321,26 +321,17 @@ body:has(.cbp) {
 	color: var(--accent);
 }
 .cbp .wallet-disclosures {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 1px;
 	border-top: 1px solid var(--line);
-	background: var(--line);
-	border-radius: 0 0 16px 16px;
 }
 .cbp .wallet-disclosures details {
 	min-width: 0;
 	padding: 12px var(--padding);
-	background: var(--surface);
-}
-.cbp .wallet-disclosures details:first-child {
-	border-bottom-left-radius: 16px;
-}
-.cbp .wallet-disclosures details:last-child {
-	border-bottom-right-radius: 16px;
 }
 .cbp :is(.wallet-disclosures, .queue-panel) details[open] > summary {
 	margin-bottom: 12px;
+}
+.cbp .wallet-disclosures .member-search {
+	flex: 1 1 220px;
 }
 .cbp .wallet-disclosures details .form-inline {
 	align-items: end;
@@ -830,15 +821,8 @@ body:has(.cbp) {
 }
 
 @media (max-width: 510px) {
-	.cbp .game-grid,
-	.cbp .wallet-disclosures {
+	.cbp .game-grid {
 		grid-template-columns: minmax(0, 1fr);
-	}
-	.cbp .wallet-disclosures details:first-child {
-		border-bottom-left-radius: 0;
-	}
-	.cbp .wallet-disclosures details:last-child {
-		border-bottom-left-radius: 16px;
 	}
 	.cbp :is(.server-select, .create-game) {
 		width: 100%;

@@ -113,7 +113,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 			`📅 **출석 보상**\n사용자: ${interaction.user}\n지급액: **${formatMoneyDisplay(result.reward)} ${unit}**\n지급 후 잔액: **${formatMoneyDisplay(result.balance)} ${unit}**\n연속 출석: **${result.currentStreak}일** · 최장 **${result.longestStreak}일**`
 		);
 		await interaction.editReply({
-			content: `${messages[language]} · **${result.fluerReward} ƒ**`,
+			content: messages[language],
 			embeds: randomWordEmbed ? [randomWordEmbed] : []
 		});
 	} catch (error) {

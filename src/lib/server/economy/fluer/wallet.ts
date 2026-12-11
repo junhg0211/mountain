@@ -12,7 +12,6 @@ export class FluerError extends Error {
 type Row = Record<string, unknown>;
 
 export interface FluerPolicy extends FluerSupply {
-	attendanceReward: bigint;
 	purchaseQuantity: bigint;
 	purchaseEnabled: boolean;
 	dailyPurchaseLimit: bigint | null;
@@ -25,8 +24,7 @@ export async function ensurePolicy(db: SQL, guildId: string) {
 
 export async function readPolicy(db: SQL, guildId: string, lock = false): Promise<FluerPolicy> {
 	const rows = await db.unsafe(
-		`SELECT CAST(attendance_reward AS CHAR) AS attendance_reward,
-			CAST(purchase_quantity AS CHAR) AS purchase_quantity, purchase_enabled,
+		`SELECT CAST(purchase_quantity AS CHAR) AS purchase_quantity, purchase_enabled,
 			CAST(daily_purchase_limit AS CHAR) AS daily_purchase_limit,
 			default_multiplier,
 			rate_updated_at,
@@ -38,7 +36,6 @@ export async function readPolicy(db: SQL, guildId: string, lock = false): Promis
 	const totalMinted = BigInt(String(row.total_minted));
 	const totalBurned = BigInt(String(row.total_burned));
 	return {
-		attendanceReward: BigInt(String(row.attendance_reward)),
 		purchaseQuantity: BigInt(String(row.purchase_quantity)),
 		purchaseEnabled: Number(row.purchase_enabled) === 1,
 		dailyPurchaseLimit:
@@ -73,7 +70,7 @@ export async function moveFluer(
 	guildId: string,
 	userId: string,
 	delta: bigint,
-	type: 'ATTENDANCE' | 'PURCHASE' | 'WAGER' | 'PAYOUT' | 'REFUND' | 'ADMIN_ADJUSTMENT' | 'TRANSFER',
+	type: 'PURCHASE' | 'WAGER' | 'PAYOUT' | 'REFUND' | 'ADMIN_ADJUSTMENT' | 'TRANSFER',
 	referenceId: string,
 	tokunTransactionId: string | null = null
 ) {
