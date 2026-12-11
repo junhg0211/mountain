@@ -1,3 +1,4 @@
+import { isReservedAction } from '../../economy/betting-reservations';
 import { getDB } from '../db';
 import { getCurrencyUnit } from '../db/guild-settings';
 import { getGuildDisplayNames } from '../discord/users';
@@ -202,6 +203,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 				folded: Boolean(Number(row.folded)),
 				allIn: Boolean(Number(row.all_in)),
 				pending: Boolean(Number(row.pending_action)),
+				reservedAction: isReservedAction(row.reserved_action) ? row.reserved_action : null,
 				payout: dbRound?.status === 'SETTLED' && row.payout !== null ? String(row.payout) : null
 			})
 		);
@@ -307,7 +309,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			round,
 			upcoming,
 			pastRounds,
-			participants: participants.map((player) => ({
+			participants: participants.map(({ reservedAction: _, ...player }) => ({
 				...player,
 				balance: participantBalances.get(player.userId) ?? null
 			})),
@@ -326,6 +328,12 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			personal: fluer && {
 				...fluer,
 				committed: String(committed),
+				reservedAction:
+					round?.status === 'BETTING' ? (ownParticipant?.reservedAction ?? null) : null,
+				canReserve:
+					round?.status === 'BETTING' &&
+					!turn &&
+					Boolean(ownParticipant && !ownParticipant.folded && !ownParticipant.allIn),
 				maximumAdditional:
 					round?.status === 'BETTING' &&
 					ownParticipant &&

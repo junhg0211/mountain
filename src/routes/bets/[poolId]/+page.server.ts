@@ -1,3 +1,4 @@
+import { isReservedAction } from '$lib/economy/betting-reservations';
 import { isDiscordGuildUnavailable } from '$lib/server/discord/guild-lookups';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { applyMutation, startInput } from '$lib/server/betting/interface';
@@ -79,6 +80,15 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 			const action = formText(form, 'action') as BettingAction;
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
 			return { operation, turn, action };
+		}
+		case 'reserve': {
+			const action = formText(form, 'action');
+			if (action !== 'clear' && !isReservedAction(action)) throw new CbpError('invalid');
+			return {
+				operation,
+				sequence: formInteger(form, 'sequence'),
+				action: action === 'clear' ? null : action
+			};
 		}
 		case 'result':
 			return {

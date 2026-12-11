@@ -6,6 +6,7 @@
 	import FluerAmount from '$lib/components/FluerAmount.svelte';
 	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
+	import { RESERVED_ACTIONS } from '$lib/economy/betting-reservations';
 
 	let { data, form } = $props();
 	let view = $derived(data.view);
@@ -257,6 +258,32 @@
 									</button>
 								{/each}
 							</form>
+							{#if view.personal?.canReserve || view.personal?.reservedAction}
+								<form
+									method="POST"
+									action={moveUrl}
+									use:enhance={submit}
+									class="form-inline"
+									aria-label="행동 예약"
+								>
+									{@render fields('reserve')}
+									{#each RESERVED_ACTIONS as action (action)}
+										<button
+											name="action"
+											value={action}
+											aria-pressed={view.personal?.reservedAction === action}
+											class:button-primary={view.personal?.reservedAction === action}
+											disabled={pending || !view.personal?.canReserve}
+										>
+											{action === 'FOLD_CALL' ? 'Fold/Call' : action} 예약
+										</button>
+									{/each}
+									{#if view.personal?.reservedAction}
+										<button name="action" value="clear" disabled={pending}>예약 취소</button>
+									{/if}
+								</form>
+								<p class="muted">Fold/Call은 추가 지불액이 없으면 Call, 있으면 Fold합니다.</p>
+							{/if}
 							<details class="action-help">
 								<summary>올인 규칙</summary>
 								<p>

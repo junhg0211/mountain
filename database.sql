@@ -920,6 +920,7 @@ CREATE TABLE IF NOT EXISTS cbp_participants (
         last_action VARCHAR(8),
         last_acted_revision INT,
         pending_action BOOLEAN NOT NULL DEFAULT TRUE,
+        reserved_action VARCHAR(9),
         payout BIGINT UNSIGNED,
         PRIMARY KEY (guild_id, session_id, sequence, user_id),
         FOREIGN KEY (guild_id, session_id, sequence) REFERENCES cbp_rounds(guild_id, session_id, sequence),

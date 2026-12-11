@@ -11,7 +11,14 @@ import { notifyBettingParticipants } from './discord-notifications';
 import { publicDashboard } from './discord-dashboard';
 import { readDiscordContext, selectDiscordContext } from './discord-context';
 import { migrateLegacyBetting } from './legacy-migration';
-import { createSession, expireTurn, mutateSession, type Actor, type Mutation } from './service';
+import {
+	createSession,
+	expireTurn,
+	mutateSession,
+	playReservedTurn,
+	type Actor,
+	type Mutation
+} from './service';
 import { fluerOverview, listPastSessions, listSessions, sessionView } from './view';
 import {
 	DEFAULT_CURRENCY_UNIT,
@@ -626,6 +633,57 @@ integration(
 		});
 		expect(await readWallet(reopened, guildId, c.userId)).toBe(1185n);
 		expect(await readDailyWager(reopened, guildId, a.userId)).toBe(100n);
+	},
+	20_000
+);
+
+integration(
+	'executes one-shot reservations in turn order and clears unavailable raises',
+	async () => {
+		const {
+			guildId,
+			actors: [a, b, c]
+		} = await fixture();
+		for (const player of [a, b]) await adjustFluer(guildId, player.userId, a.userId, 1000n);
+		await adjustFluer(guildId, c.userId, a.userId, 450n);
+		const game = await setupGame(a, [a, b, c]);
+		const key = { guildId, sessionId: game.sessionId, sequence: 1 };
+		const reserve = (player: Actor, action: 'FOLD' | 'FOLD_CALL' | 'UP' | 'JUMP' | null) =>
+			run(player, game.sessionId, { operation: 'reserve', sequence: 1, action });
+		await game.start();
+		await expect(reserve(a, 'UP')).rejects.toThrow('state');
+		await reserve(b, 'FOLD_CALL');
+		await reserve(c, 'JUMP');
+		expect((await sessionView(key, b.userId)).personal?.reservedAction).toBe('FOLD_CALL');
+		expect((await sessionView(key, a.userId)).participants[1]).not.toHaveProperty('reservedAction');
+		await run(a, game.sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
+		expect(await playReservedTurn(key, b.userId, 1)).toBe(true);
+		expect((await sessionView(key)).events[0]).toMatchObject({ action: 'CALL', amount: '0' });
+		expect(await playReservedTurn(key, c.userId, 2)).toBe(true);
+		expect((await sessionView(key)).round).toMatchObject({ counter: 2, turnUserId: a.userId });
+		await reserve(b, 'FOLD_CALL');
+		await reserve(c, 'JUMP');
+		await run(a, game.sessionId, { operation: 'act', action: 'UP', turn: '1:3' });
+		expect(await playReservedTurn(key, b.userId, 4)).toBe(true);
+		expect((await sessionView(key)).events[0]).toMatchObject({ action: 'FOLD', userId: b.userId });
+		expect(await playReservedTurn(key, c.userId, 5)).toBe(true);
+		expect(await playReservedTurn(key, c.userId, 5)).toBe(false);
+		expect((await sessionView(key, c.userId)).personal?.reservedAction).toBeNull();
+		expect((await sessionView(key)).round).toMatchObject({ counter: 3, turnUserId: c.userId });
+		await reserve(a, 'UP');
+		await reserve(a, null);
+		await reserve(a, 'FOLD');
+		await run(c, game.sessionId, { operation: 'act', action: 'UP', turn: '1:5' });
+		expect(await playReservedTurn(key, a.userId, 6)).toBe(true);
+		expect((await sessionView(key)).round?.status).toBe('SETTLED');
+
+		const next = await setupGame(a, [a, b]);
+		const nextKey = { guildId, sessionId: next.sessionId, sequence: 1 };
+		await next.start();
+		await run(b, next.sessionId, { operation: 'reserve', sequence: 1, action: 'UP' });
+		await run(a, next.sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
+		expect(await playReservedTurn(nextKey, b.userId, 1)).toBe(true);
+		expect((await sessionView(nextKey)).round?.counter).toBe(1);
 	},
 	20_000
 );

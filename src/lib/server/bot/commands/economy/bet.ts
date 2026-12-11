@@ -1,3 +1,4 @@
+import { RESERVED_ACTIONS, isReservedAction } from '../../../../economy/betting-reservations';
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
@@ -503,6 +504,34 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				)
 			);
 	}
+	if (p.canReserve || p.reservedAction) {
+		const reservation = new ActionRowBuilder<ButtonBuilder>().addComponents(
+			...RESERVED_ACTIONS.map((action) =>
+				new ButtonBuilder()
+					.setStyle(p.reservedAction === action ? ButtonStyle.Primary : ButtonStyle.Secondary)
+					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${action}`)
+					.setDisabled(!p.canReserve)
+					.setLabel(
+						`${p.reservedAction === action ? '✓ ' : ''}${action === 'FOLD_CALL' ? 'Fold/Call' : action} · ${t('Reserve', '예약', '予約')}`
+					)
+			)
+		);
+		if (p.reservedAction)
+			reservation.addComponents(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Secondary)
+					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:clear`)
+					.setLabel(t('Clear reservation', '예약 취소', '予約取消'))
+			);
+		components.push(reservation);
+		lines.push(
+			t(
+				'Fold/Call calls for free and folds if a payment is due.',
+				'Fold/Call은 추가 지불액이 없으면 Call, 있으면 Fold합니다.',
+				'Fold/Callは追加支払いがなければコール、あればフォールドします。'
+			)
+		);
+	}
 	components.push(controls);
 
 	return {
@@ -781,6 +810,7 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			'games',
 			'refresh',
 			'act',
+			'reserve',
 			'advance',
 			'finish',
 			'end',
@@ -810,6 +840,13 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			const action = rawAction as BettingAction;
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
 			mutation = { operation, action, turn };
+		} else if (operation === 'reserve') {
+			if (revision !== 'clear' && !isReservedAction(revision)) throw new CbpError('invalid');
+			mutation = {
+				operation,
+				sequence: Number(sequence),
+				action: revision === 'clear' ? null : revision
+			};
 		} else if (operation === 'end') mutation = { operation, version: Number(sequence) };
 		else if (operation === 'join' || operation === 'leave')
 			mutation = { operation, sequence: Number(sequence) };

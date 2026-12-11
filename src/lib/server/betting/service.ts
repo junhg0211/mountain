@@ -1,3 +1,4 @@
+import { isReservedAction, type ReservedAction } from '../../economy/betting-reservations';
 import type { TransactionSQL } from 'bun';
 import { getDB } from '../db';
 import { getKoreanAttendanceDate } from '../economy/korean-date';
@@ -53,6 +54,7 @@ export type Mutation =
 	| { operation: 'join' | 'leave'; sequence: number }
 	| { operation: 'start'; version: number; eligibleUserIds: readonly string[] }
 	| { operation: 'act'; turn: string; action: BettingAction }
+	| { operation: 'reserve'; sequence: number; action: ReservedAction | null }
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
 	| { operation: 'finish'; turn: string }
@@ -143,12 +145,25 @@ export function mutateSession(actor: Actor, sessionId: string, requestId: string
 }
 
 export function expireTurn(key: RoundKey, userId: string, revision: number) {
+	return runAutomaticTurn(key, userId, revision, 'timeout');
+}
+
+export function playReservedTurn(key: RoundKey, userId: string, revision: number) {
+	return runAutomaticTurn(key, userId, revision, 'reservation');
+}
+
+function runAutomaticTurn(
+	key: RoundKey,
+	userId: string,
+	revision: number,
+	mode: 'timeout' | 'reservation'
+) {
 	return runMutation(
 		{ guildId: key.guildId, userId, canManage: false },
 		key.sessionId,
 		crypto.randomUUID(),
 		{ operation: 'act', action: 'FOLD', turn: roundToken(key.sequence, revision) },
-		true
+		mode
 	);
 }
 
@@ -157,7 +172,7 @@ async function runMutation(
 	sessionId: string,
 	requestId: string,
 	input: Mutation,
-	timeout = false
+	mode?: 'timeout' | 'reservation'
 ) {
 	if (!validRequest.test(requestId) || !validSession.test(sessionId)) throw new CbpError('invalid');
 	const { guildId, userId } = actor;
@@ -228,18 +243,50 @@ async function runMutation(
 					round
 				);
 				break;
-			case 'act':
+			case 'reserve': {
+				if (sequence !== input.sequence) throw new CbpError('stale');
+				if (round?.status !== 'BETTING') throw new CbpError('state');
+				const players = (await readParticipants(tx, roundKey)) as Row[];
+				const player = players.find((row) => row.user_id === userId);
+				if (!player || Number(player.folded) || Number(player.all_in)) throw new CbpError('turn');
+				if (input.action !== null) {
+					if (!isReservedAction(input.action)) throw new CbpError('invalid');
+					if (round.turn_user_id === userId) throw new CbpError('state');
+				}
+				await tx`
+					UPDATE cbp_participants SET reserved_action=${input.action}
+					WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
+				`;
+				await registerRequest(tx, key, userId, requestId, input.operation);
+				return true;
+			}
+			case 'act': {
 				assertRoundToken(roundKey, round, input.turn);
-				if (timeout) {
+				const expired = Boolean(Number(round.turn_expired));
+				if (mode) {
 					if (
 						round.status !== 'BETTING' ||
 						round.turn_user_id !== userId ||
-						!Number(round.turn_expired)
+						(mode === 'timeout' && !expired)
 					)
 						return false;
-				} else if (Number(round.turn_expired)) throw new CbpError('timeout');
-				await playTurn(tx, roundKey, round, userId, requestId, policy, input.action, date, timeout);
+				} else if (expired) throw new CbpError('timeout');
+				if (
+					!(await playTurn(
+						tx,
+						roundKey,
+						round,
+						userId,
+						requestId,
+						policy,
+						input.action,
+						date,
+						mode
+					))
+				)
+					return false;
 				break;
+			}
 			case 'finish':
 			case 'advance':
 			case 'result':
@@ -426,7 +473,7 @@ async function playTurn(
 	policy: FluerPolicy,
 	action: BettingAction,
 	date: string,
-	timeout: boolean
+	mode?: 'timeout' | 'reservation'
 ) {
 	const { guildId, sessionId, sequence } = key;
 	if (round.status !== 'BETTING') throw new CbpError('state');
@@ -439,6 +486,29 @@ async function playTurn(
 	const counter = Number(round.counter);
 	const committed = BigInt(String(player.committed_amount));
 	const condition = readCondition(round);
+	if (mode === 'reservation') {
+		const reserved = player.reserved_action;
+		if (!isReservedAction(reserved)) return false;
+		action =
+			reserved === 'FOLD_CALL'
+				? committed === targetAmount(condition, counter)
+					? 'CALL'
+					: 'FOLD'
+				: reserved;
+		const reservedCost = actionCost(condition, counter, committed, action);
+		if (
+			!reservedCost ||
+			BigInt(String(round.pot)) + reservedCost.additional > MAX_FLUER ||
+			(reservedCost.additional > 0n &&
+				reservedCost.additional > (await readWallet(tx, guildId, userId)))
+		) {
+			await tx`
+				UPDATE cbp_participants SET reserved_action=NULL
+				WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
+			`;
+			return true;
+		}
+	}
 	const allIn = action === 'ALL_IN';
 	const spendable = allIn ? await readWallet(tx, guildId, userId) : 0n;
 	const cost = actionCost(condition, counter, committed, action, spendable);
@@ -465,7 +535,7 @@ async function playTurn(
 	player.all_in = Number(allIn);
 	player.pending_action = 0;
 	await tx`
-		UPDATE cbp_participants SET folded=${folded}, all_in=${allIn}, pending_action=FALSE, last_action=${action},
+		UPDATE cbp_participants SET folded=${folded}, all_in=${allIn}, pending_action=FALSE, reserved_action=NULL, last_action=${action},
 			last_acted_revision=${revision}, committed_amount=${String(committed + additional)},
 			committed_counter=${acceptedCounter}
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
@@ -488,7 +558,7 @@ async function playTurn(
 		tx,
 		key,
 		userId,
-		timeout ? 'TIMEOUT_FOLD' : action,
+		mode === 'timeout' ? 'TIMEOUT_FOLD' : action,
 		counter,
 		nextCounter,
 		additional,
@@ -509,7 +579,7 @@ async function playTurn(
 			},
 			policy
 		);
-		return;
+		return true;
 	}
 	if (!nextPlayer && eligible.filter((player) => !Number(player.all_in)).length >= 2) {
 		await advanceBettingStage(
@@ -521,6 +591,7 @@ async function playTurn(
 			userId
 		);
 	}
+	return true;
 }
 
 async function advanceBettingStage(

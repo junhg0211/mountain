@@ -68,7 +68,7 @@ export async function applyMutation(
 	input: Mutation
 ) {
 	const changed = await mutateSession(actor, sessionId, requestId, input);
-	refreshBettingViews(actor.guildId, sessionId, changed);
+	if (input.operation !== 'reserve') refreshBettingViews(actor.guildId, sessionId, changed);
 	if (
 		changed &&
 		['start', 'act', 'advance', 'finish', 'result', 'settle', 'cancel', 'end'].includes(
