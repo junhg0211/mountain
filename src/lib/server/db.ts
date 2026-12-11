@@ -796,7 +796,7 @@ async function initializeDatabase(): Promise<SQL> {
 		for (const statement of REPAIRS) await connection.unsafe(statement);
 		for (const statement of CBP_TABLES) await connection.unsafe(statement);
 		await connection.unsafe(
-			'ALTER TABLE cbp_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP NULL'
+			'ALTER TABLE cbp_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP NULL, ADD COLUMN IF NOT EXISTS notification_channel_id VARCHAR(20), ADD COLUMN IF NOT EXISTS notification_message_id VARCHAR(20)'
 		);
 		await connection.unsafe(
 			'ALTER TABLE cbp_rounds ADD COLUMN IF NOT EXISTS turn_deadline_at TIMESTAMP(3) NULL DEFAULT NULL, ADD INDEX IF NOT EXISTS cbp_turn_deadlines (status, turn_deadline_at)'

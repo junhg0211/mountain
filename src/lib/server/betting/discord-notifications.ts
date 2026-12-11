@@ -1,18 +1,38 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, escapeMarkdown } from 'discord.js';
-import { sendUserMentionNotification } from '../bot/notifications';
+import { getDB } from '../db';
+import { getNotificationChannel } from '../db/guild-settings';
 import { localized, type Language } from './messages';
-import type { SessionKey } from './storage';
+import { readSession, type SessionKey } from './storage';
 import { sessionView } from './view';
 
-// Keep recent revisions so concurrent post-commit refreshes don't ping the same turn twice.
-const state = globalThis as typeof globalThis & { mountainCbpNotifiedTurns?: Set<string> };
-const recentTurns = (state.mountainCbpNotifiedTurns ??= new Set());
+const state = globalThis as typeof globalThis & {
+	mountainCbpNotificationUpdates?: Map<string, Promise<void>>;
+};
+const updates = (state.mountainCbpNotificationUpdates ??= new Map());
 
-export async function notifyBettingParticipants(key: SessionKey) {
-	if (!process.env.BOT_TOKEN) return;
+export function notifyBettingParticipants(key: SessionKey): Promise<void> {
+	const id = `${key.guildId}:${key.sessionId}`;
+	const previous = updates.get(id) ?? Promise.resolve();
+	const update = previous.catch(() => undefined).then(() => updateNotification(key));
+	updates.set(id, update);
+	const clear = () => {
+		if (updates.get(id) === update) updates.delete(id);
+	};
+	void update.then(clear, clear);
+	return update;
+}
+
+async function updateNotification(key: SessionKey) {
+	const token = process.env.BOT_TOKEN;
+	if (!token) return;
+	const channelId = await getNotificationChannel(key.guildId);
+	if (!channelId) return;
+	const db = await getDB();
+	const [session] = await readSession(db, key);
+	if (!session) return;
 	const view = await sessionView(key);
 	const round = view.round;
-	if (!round || view.ended) return;
+	if (!round) return;
 	const language = (view.dashboard?.locale ?? 'ko') as Language;
 	const t = (en: string, ko: string, ja: string) => localized(language, en, ko, ja);
 	const next = round.turnUserId;
@@ -27,14 +47,6 @@ export async function notifyBettingParticipants(key: SessionKey) {
 			? [next]
 			: [];
 	if (!recipients.length) return;
-	const revision = `${key.guildId}:${key.sessionId}:${round.token}`;
-	if (recentTurns.has(revision)) return;
-	recentTurns.add(revision);
-	if (recentTurns.size > 1000) {
-		const oldest = recentTurns.values().next().value;
-		if (oldest) recentTurns.delete(oldest);
-	}
-
 	const notice = {
 		SETTLED: t('Round settled', '정산 완료', '精算完了'),
 		CANCELLED: t(
@@ -50,7 +62,8 @@ export async function notifyBettingParticipants(key: SessionKey) {
 		recipients.map((id) => `<@${id}>`).join(' ')
 	];
 	if (round.allCalled) lines.push(`**✓ ${t('All called', '전원 콜', '全員コール')}**`);
-	if (status === 'BETTING') {
+	if (view.ended) lines.push(t('Game ended', '게임 종료', 'ゲーム終了'));
+	else if (status === 'BETTING') {
 		if (opening) lines.push(t('Round started', '판 시작', 'ラウンド開始'));
 		if (next)
 			lines.push(
@@ -71,7 +84,29 @@ export async function notifyBettingParticipants(key: SessionKey) {
 			.setCustomId(`cbp:panel:${view.id}`)
 			.setLabel(t('Open betting panel', '베팅 패널 열기', 'ベットパネルを開く'))
 	);
-	await sendUserMentionNotification(key.guildId, lines.filter(Boolean).join('\n'), recipients, [
-		row.toJSON()
-	]);
+	const url = `https://discord.com/api/v10/channels/${channelId}/messages`;
+	const headers = { Authorization: `Bot ${token}`, 'Content-Type': 'application/json' };
+	const message = { content: lines.filter(Boolean).join('\n'), components: [row.toJSON()] };
+	if (session.notification_channel_id === channelId && session.notification_message_id) {
+		const edited = await fetch(`${url}/${session.notification_message_id}`, {
+			method: 'PATCH',
+			headers,
+			body: JSON.stringify({ ...message, allowed_mentions: { parse: [] } })
+		});
+		if (edited.ok) return;
+		const deleted =
+			edited.status === 404 && (await edited.json().catch(() => null))?.code === 10008;
+		if (!deleted) throw new Error(`Betting notification edit failed (${edited.status}).`);
+	}
+	const created = await fetch(url, {
+		method: 'POST',
+		headers,
+		body: JSON.stringify({ ...message, allowed_mentions: { parse: [], users: recipients } })
+	});
+	if (!created.ok) throw new Error(`Betting notification creation failed (${created.status}).`);
+	const { id: messageId } = (await created.json()) as { id: string };
+	await db`
+		UPDATE cbp_sessions SET notification_channel_id=${channelId}, notification_message_id=${messageId}
+		WHERE guild_id=${key.guildId} AND id=${key.sessionId}
+	`;
 }

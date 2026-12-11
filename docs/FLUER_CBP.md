@@ -87,8 +87,9 @@ after the commit. Use `/bet dashboard publish:true` to refresh it or replace a d
 
 The Discord game picker remembers each member’s selection per server. Open the selected game to
 join or leave, take betting actions, or manage a round as host. If the server has a notification
-channel configured, round starts and finishes, matching calls, and turn changes send participant
-mentions with a button that opens the current betting panel.
+channel configured, each game keeps one notification message with a button to open its betting
+panel. The bot edits it for round and turn changes, matching calls, and settlement. Only the
+initial post sends mentions.
 
 ## Data and verification
 

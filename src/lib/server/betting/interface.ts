@@ -71,7 +71,9 @@ export async function applyMutation(
 	refreshBettingViews(actor.guildId, sessionId, changed);
 	if (
 		changed &&
-		['start', 'act', 'advance', 'finish', 'result', 'settle', 'cancel'].includes(input.operation)
+		['start', 'act', 'advance', 'finish', 'result', 'settle', 'cancel', 'end'].includes(
+			input.operation
+		)
 	)
 		queueBettingNotification(actor.guildId, sessionId);
 }

@@ -7,12 +7,17 @@ import { confirmFluerPurchase, createFluerQuote } from '../economy/fluer/purchas
 import { MAX_FLUER } from '../economy/fluer/units';
 import { transferFluer } from '../economy/fluer/transfer';
 import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
+import { notifyBettingParticipants } from './discord-notifications';
 import { publicDashboard } from './discord-dashboard';
 import { readDiscordContext, selectDiscordContext } from './discord-context';
 import { migrateLegacyBetting } from './legacy-migration';
 import { createSession, expireTurn, mutateSession, type Actor, type Mutation } from './service';
 import { fluerOverview, listPastSessions, listSessions, sessionView } from './view';
-import { DEFAULT_CURRENCY_UNIT, setCurrencyUnit } from '../db/guild-settings';
+import {
+	DEFAULT_CURRENCY_UNIT,
+	setCurrencyUnit,
+	setNotificationChannel
+} from '../db/guild-settings';
 import { readDailyWager, readRound, type RoundKey } from './storage';
 
 const integration = process.env.RUN_CBP_DB_TESTS === '1' ? test : test.skip;
@@ -621,6 +626,62 @@ integration(
 		});
 		expect(await readWallet(reopened, guildId, c.userId)).toBe(1185n);
 		expect(await readDailyWager(reopened, guildId, a.userId)).toBe(100n);
+	},
+	20_000
+);
+
+integration(
+	'reuses one notification message across turns and DB reconnects',
+	async () => {
+		const {
+			guildId,
+			actors: [a, b]
+		} = await fixture();
+		for (const player of [a, b]) await adjustFluer(guildId, player.userId, a.userId, 1000n);
+		const { sessionId, start } = await setupGame(a, [a, b]);
+		const key = { guildId, sessionId };
+		const channel = '123456789012345678';
+		const messageUrl = `https://discord.com/api/v10/channels/${channel}/messages`;
+		await setNotificationChannel(guildId, channel);
+		await start();
+
+		const requests: { method: string | undefined; url: string; content: string }[] = [];
+		let editError = 0;
+		const fakeFetch = async (...[input, init]: Parameters<typeof fetch>) => {
+			const url = String(input);
+			if (!url.startsWith(messageUrl)) return new Response(null, { status: 404 });
+			const { content } = JSON.parse(String(init?.body));
+			requests.push({ method: init?.method, url, content });
+			if (init?.method === 'PATCH' && editError) {
+				return Response.json({ code: editError === 404 ? 10008 : 0 }, { status: editError });
+			}
+			return Response.json({ id: '123456789012345679' });
+		};
+		const fetchMock = spyOn(globalThis, 'fetch').mockImplementation(
+			Object.assign(fakeFetch, { preconnect: fetch.preconnect })
+		);
+		const savedToken = process.env.BOT_TOKEN;
+		process.env.BOT_TOKEN = 'fixture';
+		try {
+			await Promise.all([notifyBettingParticipants(key), notifyBettingParticipants(key)]);
+			await closeDB();
+			await run(a, sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
+			await notifyBettingParticipants(key);
+			expect(requests.map(({ method }) => method)).toEqual(['POST', 'PATCH', 'PATCH']);
+			expect(requests[2]).toMatchObject({ url: `${messageUrl}/123456789012345679` });
+			expect(requests[2].content).toContain(`차례 · <@${b.userId}>`);
+
+			editError = 500;
+			await expect(notifyBettingParticipants(key)).rejects.toThrow('edit failed');
+			expect(requests.filter(({ method }) => method === 'POST')).toHaveLength(1);
+			editError = 404;
+			await notifyBettingParticipants(key);
+			expect(requests.slice(-2).map(({ method }) => method)).toEqual(['PATCH', 'POST']);
+		} finally {
+			if (savedToken === undefined) delete process.env.BOT_TOKEN;
+			else process.env.BOT_TOKEN = savedToken;
+			fetchMock.mockRestore();
+		}
 	},
 	20_000
 );

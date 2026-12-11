@@ -76,6 +76,8 @@ export const CBP_TABLES = [
 		title VARCHAR(80) NOT NULL,
 		channel_id VARCHAR(20),
 		dashboard_message_id VARCHAR(20),
+		notification_channel_id VARCHAR(20),
+		notification_message_id VARCHAR(20),
 		dashboard_locale VARCHAR(8),
 		ended_at TIMESTAMP NULL,
 		round_sequence INT UNSIGNED NOT NULL DEFAULT 0,
