@@ -732,6 +732,42 @@ integration(
 );
 
 integration(
+	'reports stage completion when the last action is a fold or a timeout',
+	async () => {
+		const {
+			db,
+			guildId,
+			actors: [a, b, c]
+		} = await fixture();
+		for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 1000n);
+		for (const timeout of [false, true]) {
+			const { sessionId, start } = await setupGame(a, [a, b, c]);
+			const key = { guildId, sessionId, sequence: 1 };
+			await start();
+			await run(a, sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
+			await run(b, sessionId, { operation: 'act', action: 'CALL', turn: '1:1' });
+			expect((await sessionView(key)).round?.endedByFold).toBe(false);
+			if (timeout) {
+				await db`UPDATE cbp_rounds SET turn_deadline_at=CURRENT_TIMESTAMP(3) - INTERVAL 1 SECOND
+					WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=1`;
+				await expireTurn(key, c.userId, 2);
+			} else await run(c, sessionId, { operation: 'act', action: 'FOLD', turn: '1:2' });
+			const next = await sessionView(key);
+			expect(next.round).toMatchObject({
+				stage: 2,
+				allCalled: false,
+				endedByFold: true,
+				turnUserId: a.userId
+			});
+			expect(publicDashboard(guildId, next, 'ko').content).toContain('기권으로 베팅 단계 종료');
+			await run(a, sessionId, { operation: 'act', action: 'CALL', turn: next.round!.token });
+			expect((await sessionView(key)).round?.endedByFold).toBe(false);
+		}
+	},
+	20_000
+);
+
+integration(
 	'finish reservation closes betting at the next stage boundary and can be undone',
 	async () => {
 		const {

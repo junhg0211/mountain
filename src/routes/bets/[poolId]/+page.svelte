@@ -193,6 +193,8 @@
 						<p class="notice" role="status">
 							✓ 전원 콜 · 남은 플레이어가 현재 베팅액을 맞췄습니다.
 						</p>
+					{:else if round.endedByFold}
+						<p class="notice" role="status">✓ 기권으로 베팅 단계 종료</p>
 					{/if}
 					<div class="round-score">
 						<div class="counter">

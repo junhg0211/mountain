@@ -451,6 +451,10 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 			);
 	}
 	if (round?.allCalled) lines.push(`**✓ ${t('All called', '전원 콜', '全員コール')}**`);
+	else if (round?.endedByFold)
+		lines.push(
+			`**✓ ${t('Betting stage complete after a fold', '기권으로 베팅 단계 종료', 'フォールドでベット段階終了')}**`
+		);
 	if (round?.turnUserId)
 		lines.push(
 			`${t('Turn', '차례', '手番')} · <@${round.turnUserId}>${round.turnDeadline ? ` · <t:${Math.ceil(round.turnDeadline / 1000)}:R>` : ''}`

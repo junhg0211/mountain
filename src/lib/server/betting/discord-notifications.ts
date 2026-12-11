@@ -38,10 +38,13 @@ async function updateNotification(key: SessionKey) {
 	const next = round.turnUserId;
 	const status = round.status;
 	const opening = view.events[0]?.action === 'START';
-	const notifyAll = opening || round.allCalled || status !== 'BETTING';
+	const notifyAll = opening || round.allCalled || round.endedByFold || status !== 'BETTING';
 	const recipients = notifyAll
 		? view.participants
-				.filter((player) => status === 'CANCELLED' || status === 'SETTLED' || !player.folded)
+				.filter(
+					(player) =>
+						round.endedByFold || status === 'CANCELLED' || status === 'SETTLED' || !player.folded
+				)
 				.map((player) => player.userId)
 		: next
 			? [next]
@@ -62,6 +65,10 @@ async function updateNotification(key: SessionKey) {
 		recipients.map((id) => `<@${id}>`).join(' ')
 	];
 	if (round.allCalled) lines.push(`**✓ ${t('All called', '전원 콜', '全員コール')}**`);
+	else if (round.endedByFold)
+		lines.push(
+			`**✓ ${t('Betting stage complete after a fold', '기권으로 베팅 단계 종료', 'フォールドでベット段階終了')}**`
+		);
 	if (view.ended) lines.push(t('Game ended', '게임 종료', 'ゲーム終了'));
 	else if (status === 'BETTING') {
 		if (opening) lines.push(t('Round started', '판 시작', 'ラウンド開始'));

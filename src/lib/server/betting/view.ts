@@ -228,22 +228,30 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			createdAt: new Date(row.created_at as Date | string).toISOString()
 		}));
 		const stage = dbRound ? await readBettingStage(tx, roundKey) : 1;
+		const latest = events[0]?.action;
+		const previous = events[1]?.action;
+		const beforePrevious = events[2]?.action;
+		let stageEndingAction: string | undefined;
+		if (dbRound?.status === 'BETTING' && latest === BETTING_STAGE_START) {
+			stageEndingAction = previous;
+		} else if (dbRound?.status === 'BETTING_CLOSED') {
+			stageEndingAction =
+				latest === 'FINISH' && previous === BETTING_STAGE_START ? beforePrevious : latest;
+		} else if (dbRound?.status === 'SETTLED' && latest === 'SETTLE') {
+			stageEndingAction = previous === 'FEE' ? beforePrevious : previous;
+		}
+		const endedByFold = stageEndingAction === 'FOLD' || stageEndingAction === 'TIMEOUT_FOLD';
 		const round = dbRound
 			? {
 					sequence,
 					stage,
 					allCalled:
-						((dbRound.status === 'BETTING' &&
-							events[0]?.action === BETTING_STAGE_START &&
-							events[1]?.action === 'CALL') ||
-							(dbRound.status === 'BETTING_CLOSED' &&
-								(events[0]?.action === 'CALL' ||
-									(events[0]?.action === 'FINISH' &&
-										events[1]?.action === BETTING_STAGE_START &&
-										events[2]?.action === 'CALL')))) &&
+						dbRound.status !== 'SETTLED' &&
+						stageEndingAction === 'CALL' &&
 						participants.every(
 							(player) => player.folded || player.acceptedCounter === Number(dbRound.counter)
 						),
+					endedByFold,
 					finishReserved: dbRound.status === 'BETTING' && Boolean(dbRound.finish_reserved_by),
 					canReopen:
 						dbRound.status === 'BETTING_CLOSED' && Boolean(Number(dbRound.betting_finished)),
