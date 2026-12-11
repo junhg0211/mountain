@@ -267,6 +267,7 @@
 									aria-label="행동 예약"
 								>
 									{@render fields('reserve')}
+									<input type="hidden" name="stage" value={round.stage} />
 									{#each RESERVED_ACTIONS as action (action)}
 										<button
 											name="action"

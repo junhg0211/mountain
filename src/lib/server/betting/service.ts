@@ -30,6 +30,7 @@ import {
 	MAX_PLAYERS,
 	MAX_QUEUE_ENTRIES,
 	nextRoundCondition,
+	readBettingStage,
 	readCondition,
 	readLobby,
 	readParticipants,
@@ -54,7 +55,7 @@ export type Mutation =
 	| { operation: 'join' | 'leave'; sequence: number }
 	| { operation: 'start'; version: number; eligibleUserIds: readonly string[] }
 	| { operation: 'act'; turn: string; action: BettingAction }
-	| { operation: 'reserve'; sequence: number; action: ReservedAction | null }
+	| { operation: 'reserve'; sequence: number; stage: number; action: ReservedAction | null }
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
 	| { operation: 'finish'; turn: string }
@@ -247,6 +248,7 @@ async function runMutation(
 			case 'reserve': {
 				if (sequence !== input.sequence) throw new CbpError('stale');
 				if (round?.status !== 'BETTING') throw new CbpError('state');
+				if (input.stage !== (await readBettingStage(tx, roundKey))) throw new CbpError('stale');
 				const players = (await readParticipants(tx, roundKey)) as Row[];
 				const player = players.find((row) => row.user_id === userId);
 				if (!player || Number(player.folded) || Number(player.all_in)) throw new CbpError('turn');
@@ -631,7 +633,7 @@ async function advanceBettingStage(
 		(afterUserId && players.find((player) => String(player.user_id) > afterUserId)) || players[0];
 
 	await tx`
-		UPDATE cbp_participants SET pending_action=TRUE, last_action=NULL, last_acted_revision=NULL
+		UPDATE cbp_participants SET pending_action=TRUE, reserved_action=NULL, last_action=NULL, last_acted_revision=NULL
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 			AND folded=FALSE AND all_in=FALSE
 	`;

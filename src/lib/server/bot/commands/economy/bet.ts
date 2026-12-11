@@ -505,12 +505,12 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 			);
 	}
 	const isMyTurn = round?.turnUserId === view.userId;
-	if (isMyTurn || p.canReserve || p.reservedAction) {
+	if (round?.status === 'BETTING' && (isMyTurn || p.canReserve || p.reservedAction)) {
 		const reservation = new ActionRowBuilder<ButtonBuilder>().addComponents(
 			...RESERVED_ACTIONS.map((action) =>
 				new ButtonBuilder()
 					.setStyle(p.reservedAction === action ? ButtonStyle.Primary : ButtonStyle.Secondary)
-					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${action}`)
+					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:${action}`)
 					.setDisabled(!p.canReserve)
 					.setLabel(
 						`${p.reservedAction === action ? '✓ ' : ''}${action === 'FOLD_CALL' ? 'Fold/Call' : action === 'CALL' ? t('Call', '콜', 'コール') : action} · ${t('Reserve', '예약', '予約')}`
@@ -523,7 +523,7 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 				new ActionRowBuilder<ButtonBuilder>().addComponents(
 					new ButtonBuilder()
 						.setStyle(ButtonStyle.Secondary)
-						.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:clear`)
+						.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:clear`)
 						.setLabel(t('Clear reservation', '예약 취소', '予約取消'))
 				)
 			);
@@ -851,11 +851,13 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
 			mutation = { operation, action, turn };
 		} else if (operation === 'reserve') {
-			if (revision !== 'clear' && !isReservedAction(revision)) throw new CbpError('invalid');
+			if (!rawAction) throw new CbpError('stale');
+			if (rawAction !== 'clear' && !isReservedAction(rawAction)) throw new CbpError('invalid');
 			mutation = {
 				operation,
 				sequence: Number(sequence),
-				action: revision === 'clear' ? null : revision
+				stage: Number(revision),
+				action: rawAction === 'clear' ? null : rawAction
 			};
 		} else if (operation === 'end') mutation = { operation, version: Number(sequence) };
 		else if (operation === 'join' || operation === 'leave')

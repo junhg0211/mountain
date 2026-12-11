@@ -392,7 +392,14 @@ integration(
 			run(player, sessionId, { operation: 'act', action, turn: (await view()).round!.token });
 		await act(a, 'CALL');
 		await act(b, 'UP');
+		await run(b, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'JUMP' });
 		await act(a, 'CALL');
+		const fresh = await sessionView({ guildId, sessionId }, b.userId);
+		expect(fresh.personal?.reservedAction).toBeNull();
+		expect(await playReservedTurn({ guildId, sessionId, sequence: 1 }, b.userId, 4)).toBe(false);
+		await expect(
+			run(a, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'CALL' })
+		).rejects.toThrow('stale');
 		for (let stage = 2; stage <= 6; stage++) {
 			expect((await view()).round).toMatchObject({
 				stage,
@@ -673,7 +680,7 @@ integration(
 		const game = await setupGame(a, [a, b, c]);
 		const key = { guildId, sessionId: game.sessionId, sequence: 1 };
 		const reserve = (player: Actor, action: 'FOLD' | 'FOLD_CALL' | 'UP' | 'JUMP' | null) =>
-			run(player, game.sessionId, { operation: 'reserve', sequence: 1, action });
+			run(player, game.sessionId, { operation: 'reserve', sequence: 1, stage: 1, action });
 		await game.start();
 		await expect(reserve(a, 'UP')).rejects.toThrow('state');
 		await reserve(b, 'FOLD_CALL');
@@ -704,9 +711,9 @@ integration(
 		const next = await setupGame(a, [a, b]);
 		const nextKey = { guildId, sessionId: next.sessionId, sequence: 1 };
 		await next.start();
-		await run(b, next.sessionId, { operation: 'reserve', sequence: 1, action: 'UP' });
+		await run(b, next.sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'UP' });
 		await run(a, next.sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
-		await run(a, next.sessionId, { operation: 'reserve', sequence: 1, action: 'CALL' });
+		await run(a, next.sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'CALL' });
 		expect(await playReservedTurn(nextKey, b.userId, 1)).toBe(true);
 		expect((await sessionView(nextKey)).round?.counter).toBe(1);
 		expect(await playReservedTurn(nextKey, a.userId, 2)).toBe(true);

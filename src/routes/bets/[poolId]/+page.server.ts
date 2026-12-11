@@ -88,6 +88,7 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 			return {
 				operation,
 				sequence: formInteger(form, 'sequence'),
+				stage: formInteger(form, 'stage'),
 				action: action === 'clear' ? null : action
 			};
 		}
