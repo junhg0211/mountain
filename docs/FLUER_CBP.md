@@ -14,7 +14,7 @@ the guild's TOKUN reward and the Fluer reward in one transaction.
 | TOKUN purchases | Enabled |
 | Daily purchase limit | Unset, configurable in Fluer |
 | Day boundary | Asia/Seoul midnight |
-| Settlement burn | 5% of the round's total escrow, rounded down |
+| Settlement burn | 15% of the round's total escrow, rounded down |
 | Default Jump multiplier | ×2, with a derived Up multiplier of ×1.4 |
 
 Guild policy lives in `fluer_policy`. Use `purchase_enabled` to suspend purchases per server
@@ -64,7 +64,7 @@ The player remains eligible for the shared pot and has no further betting turns.
 
 If only one player has not folded, the round settles automatically in that player’s favor.
 Otherwise, the host or a server manager selects one or more non-folded winners and settles immediately.
-Settlement consumes escrow, burns the 5% fee, and splits the
+Settlement consumes escrow, burns the 15% fee, and splits the
 remaining amount evenly. Leftover units go to winners in ascending Discord user ID order.
 Cancelling an unsettled round returns all commitments, including folded commitments, and restores
 each debit to the date on which it was recorded. Settlement and cancellation consume the current

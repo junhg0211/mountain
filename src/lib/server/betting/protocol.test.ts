@@ -47,10 +47,10 @@ describe('CBP arithmetic', () => {
 		expect(actionCost(condition, 2, 100n, 'ALL_IN', 17n)).toEqual({ counter: 2, additional: 17n });
 		expect(actionCost(condition, 2, 100n, 'ALL_IN', 101n)).toBeNull();
 		expect(actionCost(condition, 2, 100n, 'ALL_IN', 0n)).toBeNull();
-		expect(bettingFee(419n)).toBe(20n);
-		expect(splitPot(399n, ['3', '1'])).toEqual([
-			{ userId: '1', amount: 200n },
-			{ userId: '3', amount: 199n }
+		expect(bettingFee(419n)).toBe(62n);
+		expect(splitPot(357n, ['3', '1'])).toEqual([
+			{ userId: '1', amount: 179n },
+			{ userId: '3', amount: 178n }
 		]);
 	});
 

@@ -13,6 +13,7 @@ import { ensureUser } from '../../../db/users';
 import { verifiedActor, verifiedRecipient } from '../../../betting/interface';
 import { errorMessage, localized, type Language } from '../../../betting/messages';
 import { CbpError } from '../../../betting/storage';
+import { SETTLEMENT_BURN_PERCENT } from '../../../betting/protocol';
 import { fluerOverview } from '../../../betting/view';
 import { confirmFluerPurchase, createFluerQuote } from '../../../economy/fluer/purchase';
 import { transferFluer } from '../../../economy/fluer/transfer';
@@ -158,9 +159,9 @@ async function execute(interaction: ChatInputCommandInteraction) {
 				`${t('Attendance reward', '출석 보상', '出席報酬')} ${wallet.attendanceReward} ƒ`,
 				`${t('Supply / minted / burned', '유통 / 발행 / 소각', '流通 / 発行 / 焼却')} ${wallet.totalSupply} / ${wallet.totalMinted} / ${wallet.totalBurned} ƒ`,
 				t(
-					'Settlements burn 5% of escrow. Conversion back is unavailable.',
-					'정산 시 판돈의 5%를 소각합니다. 역환전은 불가능합니다.',
-					'精算時に掛け金の5%を焼却します。逆両替はできません。'
+					`Settlements burn ${SETTLEMENT_BURN_PERCENT}% of escrow. Conversion back is unavailable.`,
+					`정산 시 판돈의 ${SETTLEMENT_BURN_PERCENT}%를 소각합니다. 역환전은 불가능합니다.`,
+					`精算時に掛け金の${SETTLEMENT_BURN_PERCENT}%を焼却します。逆両替はできません。`
 				)
 			);
 			if (!wallet.purchaseEnabled)

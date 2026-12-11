@@ -32,7 +32,7 @@ These rules apply to every change in this repository.
 - CBP uses whole Fluer units with `bigint`. Count actual wager debits by guild, user, and
   Asia/Seoul date. Refunds restore each debit on its original date.
 - Lock the guild Fluer policy before modifying a Fluer wallet or CBP session. Settle using the
-  proposed winners and award the escrow less the rounded-down 5% burn in the same transaction.
+  proposed winners and award the escrow less the rounded-down 15% burn in the same transaction.
   Split the balance equally and assign remainder units in ascending user-ID order.
 - Lock affected accounts (`FOR UPDATE`) and check available balance before debits.
 - Discord transaction notifications are best-effort and happen only after the database transaction

@@ -230,12 +230,12 @@ integration(
 			]);
 			expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
 			const finalized = await sessionView(key, b.userId);
-			expect(finalized.round).toMatchObject({ status: 'SETTLED', fee: '20' });
-			expect(finalized.participants.map((p) => p.payout)).toEqual(['200', '199', null]);
-			expect(await readRound(db, key)).toMatchObject({ status: 'SETTLED', fee: '20', pot: '0' });
-			expect((await readPolicy(db, guildId)).totalSupply).toBe(20_099n);
+			expect(finalized.round).toMatchObject({ status: 'SETTLED', fee: '62' });
+			expect(finalized.participants.map((p) => p.payout)).toEqual(['179', '178', null]);
+			expect(await readRound(db, key)).toMatchObject({ status: 'SETTLED', fee: '62', pot: '0' });
+			expect((await readPolicy(db, guildId)).totalSupply).toBe(20_057n);
 			const balances = await Promise.all(playerIds.map((id) => readWallet(db, guildId, id)));
-			expect(balances).toEqual([10_000n, 199n, 9900n]);
+			expect(balances).toEqual([9979n, 178n, 9900n]);
 			expect(await readDailyWager(db, guildId, a.userId)).toBe(200n);
 			expect(await readDailyWager(db, guildId, b.userId)).toBe(119n);
 			expect(await readDailyWager(db, guildId, c.userId)).toBe(100n);
@@ -549,7 +549,7 @@ integration(
 			sequence: 1,
 			status: 'SETTLED',
 			grossPot: '600',
-			payouts: [{ userId: a.userId, amount: '570' }]
+			payouts: [{ userId: a.userId, amount: '510' }]
 		});
 		await expect(move(b, { operation: 'act', action: 'CALL', turn: '1:1' })).rejects.toThrow(
 			'stale'
@@ -605,8 +605,8 @@ integration(
 		]);
 		expect(folds.sort()).toEqual([false, true]);
 		current = await view();
-		expect(current.round).toMatchObject({ status: 'SETTLED', pot: '0', fee: '25' });
-		expect(current.participants.find((p) => p.userId === b.userId)?.payout).toBe('475');
+		expect(current.round).toMatchObject({ status: 'SETTLED', pot: '0', fee: '75' });
+		expect(current.participants.find((p) => p.userId === b.userId)?.payout).toBe('425');
 		expect(await readDailyWager(db, guildId, a.userId)).toBe(550n);
 		await move(a, { operation: 'leave', sequence: 3 });
 		await optIn(3, [c]);
@@ -663,7 +663,7 @@ integration(
 			status: 'SETTLED',
 			turn_deadline: null
 		});
-		expect(await readWallet(reopened, guildId, c.userId)).toBe(1185n);
+		expect(await readWallet(reopened, guildId, c.userId)).toBe(1155n);
 		expect(await readDailyWager(reopened, guildId, a.userId)).toBe(100n);
 	},
 	20_000

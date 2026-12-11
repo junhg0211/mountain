@@ -377,7 +377,7 @@
 
 					{#if round.status === 'SETTLED'}
 						<p class="table-note">
-							판돈의 5% 소각 <strong><FluerAmount value={round.fee} /></strong> · 공동 승자에게 균등 배분하며,
+							판돈 소각액 <strong><FluerAmount value={round.fee} /></strong> · 공동 승자에게 균등 배분하며,
 							나머지는 사용자 ID 오름차순으로 지급합니다.
 						</p>
 					{/if}

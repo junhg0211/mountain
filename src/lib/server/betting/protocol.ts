@@ -25,8 +25,10 @@ export function canAdvanceBettingStage(status: unknown, availablePlayers: number
 	return status === 'BETTING_CLOSED' && availablePlayers >= 2;
 }
 
+export const SETTLEMENT_BURN_PERCENT = 15n;
+
 export function bettingFee(pot: bigint) {
-	return (pot * 5n) / 100n;
+	return (pot * SETTLEMENT_BURN_PERCENT) / 100n;
 }
 
 export function splitPot(pot: bigint, winnerIds: readonly string[]) {

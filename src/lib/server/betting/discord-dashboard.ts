@@ -179,7 +179,7 @@ export function publicDashboard(guildId: string, view: SessionView, language: La
 		);
 		if (view.participants.some((p) => p.payout !== null) && round.status !== 'CANCELLED')
 			lines.push(
-				`${t('5% escrow burn', '판돈 5% 소각', '掛け金5%焼却')} ${round.fee} ƒ · ${t('Remainders go in ascending user ID order.', '나머지는 사용자 ID 오름차순으로 배분합니다.', '端数はユーザーIDの昇順で配分します。')}`
+				`${t('Escrow burned', '판돈 소각액', '掛け金の焼却額')} ${round.fee} ƒ · ${t('Remainders go in ascending user ID order.', '나머지는 사용자 ID 오름차순으로 배분합니다.', '端数はユーザーIDの昇順で配分します。')}`
 			);
 	}
 	if (view.ended) lines.push(t('Game ended', '게임 종료', 'ゲーム終了'));
