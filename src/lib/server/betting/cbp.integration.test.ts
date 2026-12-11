@@ -899,11 +899,21 @@ integration(
 
 		const requests: { method: string | undefined; url: string; content: string }[] = [];
 		let editError = 0;
+		let onRateLimit: (() => void) | undefined;
+		const firstRateLimit = new Promise<void>((resolve) => (onRateLimit = resolve));
 		const fakeFetch = async (...[input, init]: Parameters<typeof fetch>) => {
 			const url = String(input);
 			if (!url.startsWith(messageUrl)) return new Response(null, { status: 404 });
 			const { content } = JSON.parse(String(init?.body));
 			requests.push({ method: init?.method, url, content });
+			if (init?.method === 'PATCH' && editError === 429) {
+				editError = 0;
+				onRateLimit?.();
+				return Response.json(
+					{ retry_after: 0.1 },
+					{ status: 429, headers: { 'Retry-After': '0.2' } }
+				);
+			}
 			if (init?.method === 'PATCH' && editError) {
 				return Response.json({ code: editError === 404 ? 10008 : 0 }, { status: editError });
 			}
@@ -919,9 +929,19 @@ integration(
 			await closeDB();
 			await run(a, sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
 			await notifyBettingParticipants(key);
-			expect(requests.map(({ method }) => method)).toEqual(['POST', 'PATCH', 'PATCH']);
-			expect(requests[2]).toMatchObject({ url: `${messageUrl}/123456789012345679` });
-			expect(requests[2].content).toContain(`차례 · <@${b.userId}>`);
+			expect(requests.map(({ method }) => method)).toEqual(['POST', 'PATCH']);
+			expect(requests[1]).toMatchObject({ url: `${messageUrl}/123456789012345679` });
+			expect(requests[1].content).toContain(`차례 · <@${b.userId}>`);
+
+			editError = 429;
+			const retry = notifyBettingParticipants(key);
+			await firstRateLimit;
+			const blockedAt = performance.now();
+			await run(b, sessionId, { operation: 'act', action: 'CALL', turn: '1:1' });
+			await Promise.all([retry, notifyBettingParticipants(key), notifyBettingParticipants(key)]);
+			expect(performance.now() - blockedAt).toBeGreaterThanOrEqual(185);
+			expect(requests.map(({ method }) => method)).toEqual(['POST', 'PATCH', 'PATCH', 'PATCH']);
+			expect(requests[3].content).toContain(`차례 · <@${a.userId}>`);
 
 			editError = 500;
 			await expect(notifyBettingParticipants(key)).rejects.toThrow('edit failed');

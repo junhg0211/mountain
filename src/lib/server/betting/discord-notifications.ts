@@ -5,28 +5,99 @@ import { localized, type Language } from './messages';
 import { readSession, type SessionKey } from './storage';
 import { sessionView } from './view';
 
-const state = globalThis as typeof globalThis & {
-	mountainCbpNotificationUpdates?: Map<string, Promise<void>>;
+interface NotificationUpdate {
+	pending: boolean;
+	done: Promise<void>;
+}
+
+const shared = globalThis as typeof globalThis & {
+	mountainCbpNotificationQueue?: {
+		updates: Map<string, NotificationUpdate>;
+		channelCooldowns: Map<string, number>;
+		globalCooldown: number;
+	};
 };
-const updates = (state.mountainCbpNotificationUpdates ??= new Map());
+const queue = (shared.mountainCbpNotificationQueue ??= {
+	updates: new Map(),
+	channelCooldowns: new Map(),
+	globalCooldown: 0
+});
 
 export function notifyBettingParticipants(key: SessionKey): Promise<void> {
 	const id = `${key.guildId}:${key.sessionId}`;
-	const previous = updates.get(id) ?? Promise.resolve();
-	const update = previous.catch(() => undefined).then(() => updateNotification(key));
-	updates.set(id, update);
-	const clear = () => {
-		if (updates.get(id) === update) updates.delete(id);
+	const active = queue.updates.get(id);
+	if (active) {
+		active.pending = true;
+		return active.done;
+	}
+	const update: NotificationUpdate = {
+		pending: true,
+		done: Promise.resolve().then(() => flushNotification(key, id, update))
 	};
-	void update.then(clear, clear);
-	return update;
+	queue.updates.set(id, update);
+	return update.done;
 }
 
-async function updateNotification(key: SessionKey) {
-	const token = process.env.BOT_TOKEN;
-	if (!token) return;
-	const channelId = await getNotificationChannel(key.guildId);
-	if (!channelId) return;
+async function waitForDiscord(channelId: string) {
+	for (;;) {
+		const channelCooldown = queue.channelCooldowns.get(channelId) ?? 0;
+		const remaining = Math.max(channelCooldown, queue.globalCooldown) - Date.now();
+		if (remaining <= 0) {
+			queue.channelCooldowns.delete(channelId);
+			return;
+		}
+		await new Promise<void>((resolve) => {
+			setTimeout(resolve, Math.min(remaining, 60_000)).unref();
+		});
+	}
+}
+
+async function flushNotification(key: SessionKey, id: string, update: NotificationUpdate) {
+	try {
+		let retries = 0;
+		while (update.pending) {
+			const token = process.env.BOT_TOKEN;
+			const channelId = token && (await getNotificationChannel(key.guildId));
+			if (!token || !channelId) return;
+			await waitForDiscord(channelId);
+			// Requests queued during a cooldown are covered by the fresh snapshot below.
+			update.pending = false;
+			const rateLimit = await updateNotification(key, channelId, token);
+			if (rateLimit) {
+				await pauseNotificationWrites(rateLimit, channelId);
+				if (++retries > 4) throw new Error('Discord is still rate limiting betting notifications.');
+				update.pending = true;
+			} else retries = 0;
+		}
+	} finally {
+		queue.updates.delete(id);
+	}
+}
+
+async function pauseNotificationWrites(response: Response, channelId: string) {
+	const body = (await response.json().catch(() => null)) as {
+		retry_after?: number;
+		global?: boolean;
+	} | null;
+	const delays = [Number(response.headers.get('retry-after')), Number(body?.retry_after)].filter(
+		(seconds) => Number.isFinite(seconds) && seconds > 0
+	);
+	const until = Date.now() + (delays.length ? Math.ceil(Math.max(...delays) * 1000) : 5000);
+	if (
+		body?.global ||
+		response.headers.get('x-ratelimit-global') === 'true' ||
+		response.headers.get('x-ratelimit-scope') === 'global'
+	) {
+		queue.globalCooldown = Math.max(queue.globalCooldown, until);
+	} else {
+		queue.channelCooldowns.set(
+			channelId,
+			Math.max(queue.channelCooldowns.get(channelId) ?? 0, until)
+		);
+	}
+}
+
+async function updateNotification(key: SessionKey, channelId: string, token: string) {
 	const db = await getDB();
 	const [session] = await readSession(db, key);
 	if (!session) return;
@@ -97,19 +168,23 @@ async function updateNotification(key: SessionKey) {
 	if (session.notification_channel_id === channelId && session.notification_message_id) {
 		const edited = await fetch(`${url}/${session.notification_message_id}`, {
 			method: 'PATCH',
+			signal: AbortSignal.timeout(5000),
 			headers,
 			body: JSON.stringify({ ...message, allowed_mentions: { parse: [] } })
 		});
 		if (edited.ok) return;
+		if (edited.status === 429) return edited;
 		const deleted =
 			edited.status === 404 && (await edited.json().catch(() => null))?.code === 10008;
 		if (!deleted) throw new Error(`Betting notification edit failed (${edited.status}).`);
 	}
 	const created = await fetch(url, {
 		method: 'POST',
+		signal: AbortSignal.timeout(5000),
 		headers,
 		body: JSON.stringify({ ...message, allowed_mentions: { parse: [], users: recipients } })
 	});
+	if (created.status === 429) return created;
 	if (!created.ok) throw new Error(`Betting notification creation failed (${created.status}).`);
 	const { id: messageId } = (await created.json()) as { id: string };
 	await db`
