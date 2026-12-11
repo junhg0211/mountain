@@ -725,6 +725,49 @@ integration(
 );
 
 integration(
+	'conditional calls pay within their reserved increase and leave the turn open above it',
+	async () => {
+		const {
+			db,
+			guildId,
+			actors: [a, b, c]
+		} = await fixture();
+		for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 10_000n);
+		const cases = [
+			{ reserve: 'SAME_CALL', beforeFirstRaise: false, secondAction: 'CALL', debit: 40n },
+			{ reserve: 'SAME_CALL', beforeFirstRaise: false, secondAction: 'UP', debit: 0n },
+			{ reserve: 'UP_CALL', beforeFirstRaise: false, secondAction: 'UP', debit: 100n },
+			{ reserve: 'UP_CALL', beforeFirstRaise: false, secondAction: 'JUMP', debit: 0n },
+			{ reserve: 'JUMP_CALL', beforeFirstRaise: false, secondAction: 'JUMP', debit: 180n },
+			{ reserve: 'JUMP_CALL', beforeFirstRaise: true, secondAction: 'JUMP', debit: 0n }
+		] as const;
+		for (const { reserve, beforeFirstRaise, secondAction, debit } of cases) {
+			const { sessionId, start } = await setupGame(a, [a, b, c]);
+			const key = { guildId, sessionId, sequence: 1 };
+			await start();
+			const book = () =>
+				run(c, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: reserve });
+			if (beforeFirstRaise) await book();
+			await run(a, sessionId, { operation: 'act', action: 'UP', turn: '1:0' });
+			if (!beforeFirstRaise) await book();
+			await run(b, sessionId, { operation: 'act', action: secondAction, turn: '1:1' });
+
+			const before = await readWallet(db, guildId, c.userId);
+			expect(await playReservedTurn(key, c.userId, 2)).toBe(true);
+			const after = await sessionView(key, c.userId);
+			expect(after.personal?.reservedAction).toBeNull();
+			expect(await readWallet(db, guildId, c.userId)).toBe(before - debit);
+			if (debit === 0n) expect(after.round?.turnUserId).toBe(c.userId);
+			else
+				expect(after.events).toContainEqual(
+					expect.objectContaining({ userId: c.userId, action: 'CALL', amount: String(debit) })
+				);
+		}
+	},
+	20_000
+);
+
+integration(
 	'reuses one notification message across turns and DB reconnects',
 	async () => {
 		const {

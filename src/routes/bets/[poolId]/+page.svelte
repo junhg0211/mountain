@@ -6,7 +6,7 @@
 	import FluerAmount from '$lib/components/FluerAmount.svelte';
 	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
-	import { RESERVED_ACTIONS } from '$lib/economy/betting-reservations';
+	import { RESERVED_ACTIONS, reservationLabel } from '$lib/economy/betting-reservations';
 
 	let { data, form } = $props();
 	let view = $derived(data.view);
@@ -276,7 +276,7 @@
 											class:button-primary={view.personal?.reservedAction === action}
 											disabled={pending || !view.personal?.canReserve}
 										>
-											{action === 'FOLD_CALL' ? 'Fold/Call' : action === 'CALL' ? '콜' : action} 예약
+											{reservationLabel(action, '콜', '유지 시 콜')} 예약
 										</button>
 									{/each}
 									{#if view.personal?.reservedAction}
@@ -289,7 +289,8 @@
 									</p>
 								{:else}
 									<p class="muted">
-										콜 예약은 필요한 금액을 냅니다. Fold/Call은 추가 지불액이 있으면 기권합니다.
+										유지 시 콜은 예약 당시 카운터에서만, Up/Call과 Jump/Call은 각각 +1, +2까지
+										콜합니다. Fold/Call은 추가 지불액이 있으면 기권합니다.
 									</p>
 								{/if}
 							{/if}

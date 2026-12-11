@@ -1,4 +1,9 @@
-import { isReservedAction, type ReservedAction } from '../../economy/betting-reservations';
+import {
+	CALL_INCREASE,
+	isLimitedCall,
+	isReservedAction,
+	type ReservedAction
+} from '../../economy/betting-reservations';
 import type { TransactionSQL } from 'bun';
 import { getDB } from '../db';
 import { getKoreanAttendanceDate } from '../economy/korean-date';
@@ -256,8 +261,10 @@ async function runMutation(
 					if (!isReservedAction(input.action)) throw new CbpError('invalid');
 					if (round.turn_user_id === userId) throw new CbpError('state');
 				}
+				const counter = Number(round.counter);
+				const ceiling = isLimitedCall(input.action) ? counter + CALL_INCREASE[input.action] : null;
 				await tx`
-					UPDATE cbp_participants SET reserved_action=${input.action}
+					UPDATE cbp_participants SET reserved_action=${input.action}, reserved_call_ceiling=${ceiling}
 					WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
 				`;
 				await registerRequest(tx, key, userId, requestId, input.operation);
@@ -511,13 +518,15 @@ async function playTurn(
 	if (mode === 'reservation') {
 		const reserved = player.reserved_action;
 		if (!isReservedAction(reserved)) return false;
-		action =
-			reserved === 'FOLD_CALL'
-				? committed === targetAmount(condition, counter)
-					? 'CALL'
-					: 'FOLD'
-				: reserved;
-		const reservedCost = actionCost(condition, counter, committed, action);
+		const boundedCall = isLimitedCall(reserved);
+		if (reserved === 'FOLD_CALL')
+			action = committed === targetAmount(condition, counter) ? 'CALL' : 'FOLD';
+		else if (boundedCall) action = 'CALL';
+		else action = reserved;
+		const withinCeiling =
+			!boundedCall ||
+			(player.reserved_call_ceiling != null && counter <= Number(player.reserved_call_ceiling));
+		const reservedCost = withinCeiling ? actionCost(condition, counter, committed, action) : null;
 		if (
 			!reservedCost ||
 			BigInt(String(round.pot)) + reservedCost.additional > MAX_FLUER ||
@@ -525,7 +534,7 @@ async function playTurn(
 				reservedCost.additional > (await readWallet(tx, guildId, userId)))
 		) {
 			await tx`
-				UPDATE cbp_participants SET reserved_action=NULL
+				UPDATE cbp_participants SET reserved_action=NULL, reserved_call_ceiling=NULL
 				WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
 			`;
 			return true;
@@ -557,7 +566,7 @@ async function playTurn(
 	player.all_in = Number(allIn);
 	player.pending_action = 0;
 	await tx`
-		UPDATE cbp_participants SET folded=${folded}, all_in=${allIn}, pending_action=FALSE, reserved_action=NULL, last_action=${action},
+		UPDATE cbp_participants SET folded=${folded}, all_in=${allIn}, pending_action=FALSE, reserved_action=NULL, reserved_call_ceiling=NULL, last_action=${action},
 			last_acted_revision=${revision}, committed_amount=${String(committed + additional)},
 			committed_counter=${acceptedCounter}
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
@@ -633,7 +642,7 @@ async function advanceBettingStage(
 		(afterUserId && players.find((player) => String(player.user_id) > afterUserId)) || players[0];
 
 	await tx`
-		UPDATE cbp_participants SET pending_action=TRUE, reserved_action=NULL, last_action=NULL, last_acted_revision=NULL
+		UPDATE cbp_participants SET pending_action=TRUE, reserved_action=NULL, reserved_call_ceiling=NULL, last_action=NULL, last_acted_revision=NULL
 		WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
 			AND folded=FALSE AND all_in=FALSE
 	`;

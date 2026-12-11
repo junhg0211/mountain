@@ -44,8 +44,10 @@ exits the round and forfeits any stake if the round settles. Call pays the curre
 Up and Jump raise by one and two counters and reopen action for the other players who can still act.
 Each turn lasts 60 seconds by default. Set `CBP_TURN_TIMEOUT_SECONDS` to an integer from 1 to 3600
 to configure new turns. A player who runs out of time folds automatically. Deadlines survive restarts.
-While waiting for a turn, players can reserve one Fold, Fold/Call, Call, Up, or Jump in the web or
-Discord panel. Fold/Call calls when no further payment is due and folds otherwise. Call matches the current bet if affordable. Up and Jump
+While waiting for a turn, players can reserve one Fold, Fold/Call, Call, Call if unchanged, Up/Call, Jump/Call, Up, or Jump in the web or
+Discord panel. Fold/Call calls when no further payment is due and folds otherwise. Call matches the current bet if affordable. Call if unchanged, Up/Call, and Jump/Call
+accept increases of up to zero, one, and two counters from the time of reservation. Larger
+increases clear the reservation and leave the player’s turn open. Up and Jump
 use the counter at execution time. Reservations can be changed or cancelled and clear when used
 or when the action cannot be afforded or would exceed the maximum counter. Each new betting
 stage clears all reservations from the preceding stage.

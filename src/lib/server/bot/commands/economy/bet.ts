@@ -1,4 +1,8 @@
-import { RESERVED_ACTIONS, isReservedAction } from '../../../../economy/betting-reservations';
+import {
+	RESERVED_ACTIONS,
+	isReservedAction,
+	reservationLabel
+} from '../../../../economy/betting-reservations';
 import {
 	ActionRowBuilder,
 	ButtonBuilder,
@@ -506,27 +510,29 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 	}
 	const isMyTurn = round?.turnUserId === view.userId;
 	if (round?.status === 'BETTING' && (isMyTurn || p.canReserve || p.reservedAction)) {
-		const reservation = new ActionRowBuilder<ButtonBuilder>().addComponents(
-			...RESERVED_ACTIONS.map((action) =>
-				new ButtonBuilder()
-					.setStyle(p.reservedAction === action ? ButtonStyle.Primary : ButtonStyle.Secondary)
-					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:${action}`)
-					.setDisabled(!p.canReserve)
-					.setLabel(
-						`${p.reservedAction === action ? '✓ ' : ''}${action === 'FOLD_CALL' ? 'Fold/Call' : action === 'CALL' ? t('Call', '콜', 'コール') : action} · ${t('Reserve', '예약', '予約')}`
-					)
-			)
+		const reservationButtons = RESERVED_ACTIONS.map((action) =>
+			new ButtonBuilder()
+				.setStyle(p.reservedAction === action ? ButtonStyle.Primary : ButtonStyle.Secondary)
+				.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:${action}`)
+				.setDisabled(!p.canReserve)
+				.setLabel(
+					`${p.reservedAction === action ? '✓ ' : ''}${reservationLabel(action, t('Call', '콜', 'コール'), t('Call if unchanged', '유지 시 콜', '据え置きでコール'))} · ${t('Reserve', '예약', '予約')}`
+				)
 		);
-		components.push(reservation);
 		if (p.reservedAction)
+			reservationButtons.push(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Secondary)
+					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:clear`)
+					.setLabel(t('Clear reservation', '예약 취소', '予約取消'))
+			);
+		for (let index = 0; index < reservationButtons.length; index += 5) {
 			components.push(
 				new ActionRowBuilder<ButtonBuilder>().addComponents(
-					new ButtonBuilder()
-						.setStyle(ButtonStyle.Secondary)
-						.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:${round.stage}:clear`)
-						.setLabel(t('Clear reservation', '예약 취소', '予約取消'))
+					...reservationButtons.slice(index, index + 5)
 				)
 			);
+		}
 		lines.push(
 			isMyTurn
 				? t(
@@ -535,9 +541,9 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 						'あなたの番です。今すぐコールするにはCallを押してください。'
 					)
 				: t(
-						'Call pays the amount due. Fold/Call folds if a payment is due.',
-						'콜 예약은 필요한 금액을 냅니다. Fold/Call은 추가 지불액이 있으면 기권합니다.',
-						'コール予約は必要額を支払います。Fold/Callは追加支払いがあればフォールドします。'
+						'Call if unchanged, Up/Call and Jump/Call accept +0, +1 or +2 from the reserved counter. Fold/Call folds if payment is due.',
+						'유지 시 콜, Up/Call, Jump/Call은 예약 당시 카운터에서 각각 +0, +1, +2까지 콜합니다. Fold/Call은 추가 지불액이 있으면 기권합니다.',
+						'据え置き、Up/Call、Jump/Callは予約時のカウンターからそれぞれ+0、+1、+2までコールします。Fold/Callは追加支払いがあればフォールドします。'
 					)
 		);
 	}

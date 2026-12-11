@@ -148,6 +148,7 @@ export const CBP_TABLES = [
 		last_acted_revision INT,
 		pending_action BOOLEAN NOT NULL DEFAULT TRUE,
 		reserved_action VARCHAR(9),
+		reserved_call_ceiling INT UNSIGNED,
 		payout BIGINT UNSIGNED,
 		PRIMARY KEY (guild_id, session_id, sequence, user_id),
 		FOREIGN KEY (guild_id, session_id, sequence) REFERENCES cbp_rounds(guild_id, session_id, sequence),

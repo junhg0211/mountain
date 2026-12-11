@@ -122,7 +122,7 @@ export function readPastRoundPayouts(
 
 export function readParticipants(db: SQL, { guildId, sessionId, sequence }: RoundKey) {
 	return db`
-		SELECT user_id, folded, all_in, committed_counter, last_action, pending_action, reserved_action,
+		SELECT user_id, folded, all_in, committed_counter, last_action, pending_action, reserved_action, reserved_call_ceiling,
 			CAST(committed_amount AS CHAR) AS committed_amount,
 			CAST(payout AS CHAR) AS payout, users.username
 		FROM cbp_participants LEFT JOIN users ON users.id=cbp_participants.user_id
