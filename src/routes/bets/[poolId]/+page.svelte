@@ -6,7 +6,7 @@
 	import FluerAmount from '$lib/components/FluerAmount.svelte';
 	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
-	import { RESERVED_ACTIONS, reservationLabel } from '$lib/economy/betting-reservations';
+	import { RESERVATION_CHOICES, reservationLabel } from '$lib/economy/betting-reservations';
 
 	let { data, form } = $props();
 	let view = $derived(data.view);
@@ -15,6 +15,7 @@
 	let host = $derived(data.canManage || view.ownerId === view.userId);
 	let owner = $derived(view.ownerId === view.userId);
 	let pending = $state(false);
+	let reservationChoice = $state<string>('CALL');
 	let moveUrl = $derived(`?/move&guild=${data.guildId}`);
 	let turnName = $derived(
 		view.participants.find((player) => player.userId === round?.turnUserId)?.name
@@ -259,39 +260,66 @@
 								{/each}
 							</form>
 							{#if isMyTurn || view.personal?.canReserve || view.personal?.reservedAction}
-								<form
-									method="POST"
-									action={moveUrl}
-									use:enhance={submit}
-									class="form-inline"
-									aria-label="행동 예약"
-								>
-									{@render fields('reserve')}
-									<input type="hidden" name="stage" value={round.stage} />
-									{#each RESERVED_ACTIONS as action (action)}
-										<button
-											name="action"
-											value={action}
-											aria-pressed={view.personal?.reservedAction === action}
-											class:button-primary={view.personal?.reservedAction === action}
-											disabled={pending || !view.personal?.canReserve}
+								{#if view.personal?.reservedAction}
+									<p class="muted">
+										예약 중 · {reservationLabel(view.personal.reservedAction, '콜', '유지 시 콜')}
+										{#if view.personal.reservationCeiling !== null}
+											· 카운터 {view.personal.reservationCeiling}까지 · 초과 시
+											{view.personal.reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
+										{/if}
+									</p>
+								{/if}
+								{#if view.personal?.canReserve}
+									<details class="action-help">
+										<summary>행동 예약</summary>
+										<form method="POST" action={moveUrl} use:enhance={submit} class="form-inline">
+											{@render fields('reserve')}
+											<input type="hidden" name="stage" value={round.stage} />
+											<label
+												>행동
+												<select name="reservation" bind:value={reservationChoice}>
+													{#each RESERVATION_CHOICES as choice (choice)}
+														<option value={choice}>{reservationLabel(choice, '콜')}</option>
+													{/each}
+												</select>
+											</label>
+											{#if reservationChoice === 'CALL'}
+												<label
+													>콜할 최대 카운터
+													<input
+														name="ceiling"
+														type="number"
+														min="0"
+														max={round.condition.maxCounter}
+														value={view.personal.reservationCeiling ?? round.counter}
+														required
+													/>
+												</label>
+												<label
+													>한도 초과 시
+													<select
+														name="overflow"
+														value={view.personal.reservedAction === 'CALL_FOLD' ? 'fold' : 'manual'}
+													>
+														<option value="manual">직접 선택</option>
+														<option value="fold">자동 폴드</option>
+													</select>
+												</label>
+											{/if}
+											<button class="button-primary" disabled={pending}>예약 저장</button>
+										</form>
+									</details>
+								{:else if isMyTurn}
+									<p class="muted">지금은 내 차례입니다. 위의 행동 버튼을 사용하세요.</p>
+								{/if}
+								{#if view.personal?.reservedAction}
+									<form method="POST" action={moveUrl} use:enhance={submit}>
+										{@render fields('reserve')}
+										<input type="hidden" name="stage" value={round.stage} />
+										<button name="clearReservation" value="true" disabled={pending}
+											>예약 취소</button
 										>
-											{reservationLabel(action, '콜', '유지 시 콜')} 예약
-										</button>
-									{/each}
-									{#if view.personal?.reservedAction}
-										<button name="action" value="clear" disabled={pending}>예약 취소</button>
-									{/if}
-								</form>
-								{#if isMyTurn}
-									<p class="muted">
-										지금은 내 차례입니다. 바로 콜하려면 위의 Call 버튼을 누르세요.
-									</p>
-								{:else}
-									<p class="muted">
-										유지 시 콜은 예약 당시 카운터에서만, Up/Call과 Jump/Call은 각각 +1, +2까지
-										콜합니다. Fold/Call은 추가 지불액이 있으면 기권합니다.
-									</p>
+									</form>
 								{/if}
 							{/if}
 							<details class="action-help">

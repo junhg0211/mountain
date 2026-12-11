@@ -1,33 +1,39 @@
-export const RESERVED_ACTIONS = [
-	'FOLD',
-	'FOLD_CALL',
-	'CALL',
-	'SAME_CALL',
-	'UP_CALL',
-	'JUMP_CALL',
-	'UP',
-	'JUMP'
-] as const;
-export type ReservedAction = (typeof RESERVED_ACTIONS)[number];
+export const RESERVATION_CHOICES = ['CALL', 'FOLD', 'UP', 'JUMP'] as const;
+type ReservationChoice = (typeof RESERVATION_CHOICES)[number];
+export type ReservationAction = ReservationChoice | 'CALL_FOLD';
+export type Reservation = { action: ReservationAction; ceiling?: number };
 
-export function isReservedAction(value: unknown): value is ReservedAction {
-	return RESERVED_ACTIONS.some((action) => action === value);
+const LEGACY_ACTIONS = ['FOLD_CALL', 'SAME_CALL', 'UP_CALL', 'JUMP_CALL'] as const;
+export type StoredReservationAction = ReservationAction | (typeof LEGACY_ACTIONS)[number];
+
+export function isReservationAction(value: unknown): value is ReservationAction {
+	return value === 'CALL_FOLD' || RESERVATION_CHOICES.some((action) => action === value);
 }
 
-export const CALL_INCREASE = { SAME_CALL: 0, UP_CALL: 1, JUMP_CALL: 2 } as const;
+export function isStoredReservationAction(value: unknown): value is StoredReservationAction {
+	return isReservationAction(value) || LEGACY_ACTIONS.some((action) => action === value);
+}
 
-export function isLimitedCall(action: ReservedAction | null): action is keyof typeof CALL_INCREASE {
-	return action !== null && Object.hasOwn(CALL_INCREASE, action);
+export function parseReservation(
+	action: string,
+	ceiling: string,
+	overflow: string
+): Reservation | undefined {
+	if (action === 'FOLD' || action === 'UP' || action === 'JUMP') return { action };
+	if (action !== 'CALL' || !/^\d{1,2}$/.test(ceiling)) return;
+	if (overflow !== 'manual' && overflow !== 'fold') return;
+	return { action: overflow === 'fold' ? 'CALL_FOLD' : 'CALL', ceiling: Number(ceiling) };
 }
 
 export function reservationLabel(
-	action: ReservedAction,
+	action: StoredReservationAction,
 	call = 'Call',
 	sameCall = 'Call if unchanged'
 ) {
+	if (action === 'CALL' || action === 'CALL_FOLD') return call;
 	if (action === 'SAME_CALL') return sameCall;
 	if (action === 'FOLD_CALL') return 'Fold/Call';
 	if (action === 'UP_CALL') return 'Up/Call';
 	if (action === 'JUMP_CALL') return 'Jump/Call';
-	return action === 'CALL' ? call : action;
+	return action;
 }

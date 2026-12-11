@@ -1,8 +1,7 @@
 import {
-	CALL_INCREASE,
-	isLimitedCall,
-	isReservedAction,
-	type ReservedAction
+	isReservationAction,
+	isStoredReservationAction,
+	type Reservation
 } from '../../economy/betting-reservations';
 import type { TransactionSQL } from 'bun';
 import { getDB } from '../db';
@@ -60,7 +59,7 @@ export type Mutation =
 	| { operation: 'join' | 'leave'; sequence: number }
 	| { operation: 'start'; version: number; eligibleUserIds: readonly string[] }
 	| { operation: 'act'; turn: string; action: BettingAction }
-	| { operation: 'reserve'; sequence: number; stage: number; action: ReservedAction | null }
+	| ({ operation: 'reserve'; sequence: number; stage: number } & (Reservation | { action: null }))
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
 	| { operation: 'finish'; turn: string }
@@ -258,11 +257,20 @@ async function runMutation(
 				const player = players.find((row) => row.user_id === userId);
 				if (!player || Number(player.folded) || Number(player.all_in)) throw new CbpError('turn');
 				if (input.action !== null) {
-					if (!isReservedAction(input.action)) throw new CbpError('invalid');
+					if (!isReservationAction(input.action)) throw new CbpError('invalid');
 					if (round.turn_user_id === userId) throw new CbpError('state');
 				}
-				const counter = Number(round.counter);
-				const ceiling = isLimitedCall(input.action) ? counter + CALL_INCREASE[input.action] : null;
+				let ceiling: number | null = null;
+				if (input.action === 'CALL' || input.action === 'CALL_FOLD') {
+					if (
+						input.ceiling === undefined ||
+						!Number.isInteger(input.ceiling) ||
+						input.ceiling < 0 ||
+						input.ceiling > Number(round.max_counter)
+					)
+						throw new CbpError('counter');
+					ceiling = input.ceiling;
+				}
 				await tx`
 					UPDATE cbp_participants SET reserved_action=${input.action}, reserved_call_ceiling=${ceiling}
 					WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence} AND user_id=${userId}
@@ -517,16 +525,21 @@ async function playTurn(
 	const condition = readCondition(round);
 	if (mode === 'reservation') {
 		const reserved = player.reserved_action;
-		if (!isReservedAction(reserved)) return false;
-		const boundedCall = isLimitedCall(reserved);
+		if (!isStoredReservationAction(reserved)) return false;
+		const ceiling =
+			player.reserved_call_ceiling == null ? null : Number(player.reserved_call_ceiling);
+		const aboveCeiling = ceiling !== null && counter > ceiling;
+		const legacyBounded =
+			reserved === 'SAME_CALL' || reserved === 'UP_CALL' || reserved === 'JUMP_CALL';
 		if (reserved === 'FOLD_CALL')
 			action = committed === targetAmount(condition, counter) ? 'CALL' : 'FOLD';
-		else if (boundedCall) action = 'CALL';
+		else if (reserved === 'CALL_FOLD') action = aboveCeiling ? 'FOLD' : 'CALL';
+		else if (legacyBounded) action = 'CALL';
 		else action = reserved;
-		const withinCeiling =
-			!boundedCall ||
-			(player.reserved_call_ceiling != null && counter <= Number(player.reserved_call_ceiling));
-		const reservedCost = withinCeiling ? actionCost(condition, counter, committed, action) : null;
+		const unavailable =
+			((reserved === 'CALL' || legacyBounded) && aboveCeiling) ||
+			((legacyBounded || reserved === 'CALL_FOLD') && ceiling === null);
+		const reservedCost = unavailable ? null : actionCost(condition, counter, committed, action);
 		if (
 			!reservedCost ||
 			BigInt(String(round.pot)) + reservedCost.additional > MAX_FLUER ||

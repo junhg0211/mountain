@@ -1,3 +1,4 @@
+import type { Reservation } from '../../economy/betting-reservations';
 import { afterAll, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { closeDB, getDB } from '../db';
 import { adjustBalance, getOrCreateBalance, getTotalSupply } from '../db/accounts';
@@ -398,7 +399,7 @@ integration(
 		expect(fresh.personal?.reservedAction).toBeNull();
 		expect(await playReservedTurn({ guildId, sessionId, sequence: 1 }, b.userId, 4)).toBe(false);
 		await expect(
-			run(a, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'CALL' })
+			run(a, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'CALL', ceiling: 6 })
 		).rejects.toThrow('stale');
 		for (let stage = 2; stage <= 6; stage++) {
 			expect((await view()).round).toMatchObject({
@@ -679,21 +680,21 @@ integration(
 		await adjustFluer(guildId, c.userId, a.userId, 450n);
 		const game = await setupGame(a, [a, b, c]);
 		const key = { guildId, sessionId: game.sessionId, sequence: 1 };
-		const reserve = (player: Actor, action: 'FOLD' | 'FOLD_CALL' | 'UP' | 'JUMP' | null) =>
-			run(player, game.sessionId, { operation: 'reserve', sequence: 1, stage: 1, action });
+		const reserve = (player: Actor, reservation: Reservation | { action: null }) =>
+			run(player, game.sessionId, { operation: 'reserve', sequence: 1, stage: 1, ...reservation });
 		await game.start();
-		await expect(reserve(a, 'UP')).rejects.toThrow('state');
-		await reserve(b, 'FOLD_CALL');
-		await reserve(c, 'JUMP');
-		expect((await sessionView(key, b.userId)).personal?.reservedAction).toBe('FOLD_CALL');
+		await expect(reserve(a, { action: 'UP' })).rejects.toThrow('state');
+		await reserve(b, { action: 'CALL_FOLD', ceiling: 0 });
+		await reserve(c, { action: 'JUMP' });
+		expect((await sessionView(key, b.userId)).personal?.reservedAction).toBe('CALL_FOLD');
 		expect((await sessionView(key, a.userId)).participants[1]).not.toHaveProperty('reservedAction');
 		await run(a, game.sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
 		expect(await playReservedTurn(key, b.userId, 1)).toBe(true);
 		expect((await sessionView(key)).events[0]).toMatchObject({ action: 'CALL', amount: '0' });
 		expect(await playReservedTurn(key, c.userId, 2)).toBe(true);
 		expect((await sessionView(key)).round).toMatchObject({ counter: 2, turnUserId: a.userId });
-		await reserve(b, 'FOLD_CALL');
-		await reserve(c, 'JUMP');
+		await reserve(b, { action: 'CALL_FOLD', ceiling: 2 });
+		await reserve(c, { action: 'JUMP' });
 		await run(a, game.sessionId, { operation: 'act', action: 'UP', turn: '1:3' });
 		expect(await playReservedTurn(key, b.userId, 4)).toBe(true);
 		expect((await sessionView(key)).events[0]).toMatchObject({ action: 'FOLD', userId: b.userId });
@@ -701,9 +702,9 @@ integration(
 		expect(await playReservedTurn(key, c.userId, 5)).toBe(false);
 		expect((await sessionView(key, c.userId)).personal?.reservedAction).toBeNull();
 		expect((await sessionView(key)).round).toMatchObject({ counter: 3, turnUserId: c.userId });
-		await reserve(a, 'UP');
-		await reserve(a, null);
-		await reserve(a, 'FOLD');
+		await reserve(a, { action: 'UP' });
+		await reserve(a, { action: null });
+		await reserve(a, { action: 'FOLD' });
 		await run(c, game.sessionId, { operation: 'act', action: 'UP', turn: '1:5' });
 		expect(await playReservedTurn(key, a.userId, 6)).toBe(true);
 		expect((await sessionView(key)).round?.status).toBe('SETTLED');
@@ -713,7 +714,13 @@ integration(
 		await next.start();
 		await run(b, next.sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'UP' });
 		await run(a, next.sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
-		await run(a, next.sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: 'CALL' });
+		await run(a, next.sessionId, {
+			operation: 'reserve',
+			sequence: 1,
+			stage: 1,
+			action: 'CALL',
+			ceiling: 6
+		});
 		expect(await playReservedTurn(nextKey, b.userId, 1)).toBe(true);
 		expect((await sessionView(nextKey)).round?.counter).toBe(1);
 		expect(await playReservedTurn(nextKey, a.userId, 2)).toBe(true);
@@ -734,22 +741,24 @@ integration(
 		} = await fixture();
 		for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 10_000n);
 		const cases = [
-			{ reserve: 'SAME_CALL', beforeFirstRaise: false, secondAction: 'CALL', debit: 40n },
-			{ reserve: 'SAME_CALL', beforeFirstRaise: false, secondAction: 'UP', debit: 0n },
-			{ reserve: 'UP_CALL', beforeFirstRaise: false, secondAction: 'UP', debit: 100n },
-			{ reserve: 'UP_CALL', beforeFirstRaise: false, secondAction: 'JUMP', debit: 0n },
-			{ reserve: 'JUMP_CALL', beforeFirstRaise: false, secondAction: 'JUMP', debit: 180n },
-			{ reserve: 'JUMP_CALL', beforeFirstRaise: true, secondAction: 'JUMP', debit: 0n }
+			{ action: 'CALL', ceiling: 1, secondAction: 'CALL', debit: 40n, folded: false },
+			{ action: 'CALL', ceiling: 1, secondAction: 'UP', debit: 0n, folded: false },
+			{ action: 'CALL', ceiling: 2, secondAction: 'UP', debit: 100n, folded: false },
+			{ action: 'CALL', ceiling: 2, secondAction: 'JUMP', debit: 0n, folded: false },
+			{ action: 'CALL', ceiling: 3, secondAction: 'JUMP', debit: 180n, folded: false },
+			{ action: 'CALL_FOLD', ceiling: 2, secondAction: 'UP', debit: 100n, folded: false },
+			{ action: 'CALL_FOLD', ceiling: 2, secondAction: 'JUMP', debit: 0n, folded: true }
 		] as const;
-		for (const { reserve, beforeFirstRaise, secondAction, debit } of cases) {
+		for (const { action, ceiling, secondAction, debit, folded } of cases) {
 			const { sessionId, start } = await setupGame(a, [a, b, c]);
 			const key = { guildId, sessionId, sequence: 1 };
 			await start();
-			const book = () =>
-				run(c, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action: reserve });
-			if (beforeFirstRaise) await book();
 			await run(a, sessionId, { operation: 'act', action: 'UP', turn: '1:0' });
-			if (!beforeFirstRaise) await book();
+			await expect(
+				run(c, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action, ceiling: 7 })
+			).rejects.toThrow('counter');
+			await run(c, sessionId, { operation: 'reserve', sequence: 1, stage: 1, action, ceiling });
+			expect((await sessionView(key, c.userId)).personal?.reservationCeiling).toBe(ceiling);
 			await run(b, sessionId, { operation: 'act', action: secondAction, turn: '1:1' });
 
 			const before = await readWallet(db, guildId, c.userId);
@@ -757,7 +766,9 @@ integration(
 			const after = await sessionView(key, c.userId);
 			expect(after.personal?.reservedAction).toBeNull();
 			expect(await readWallet(db, guildId, c.userId)).toBe(before - debit);
-			if (debit === 0n) expect(after.round?.turnUserId).toBe(c.userId);
+			if (folded)
+				expect(after.events[0]).toMatchObject({ userId: c.userId, action: 'FOLD', amount: '0' });
+			else if (debit === 0n) expect(after.round?.turnUserId).toBe(c.userId);
 			else
 				expect(after.events).toContainEqual(
 					expect.objectContaining({ userId: c.userId, action: 'CALL', amount: String(debit) })
