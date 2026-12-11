@@ -58,6 +58,7 @@ export type Mutation =
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
 	| { operation: 'finish'; turn: string }
+	| { operation: 'reopen'; turn: string }
 	| { operation: 'end'; version: number }
 	| { operation: 'settle' | 'cancel'; turn: string }
 	| {
@@ -288,6 +289,7 @@ async function runMutation(
 				break;
 			}
 			case 'finish':
+			case 'reopen':
 			case 'advance':
 			case 'result':
 			case 'settle':
@@ -306,7 +308,8 @@ async function runMutation(
 							Number(player.committed_counter) === Number(round.counter)
 					);
 					if (!canFinishBetting(round.status, allMatched)) throw new CbpError('state');
-					await tx`UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1, turn_user_id=NULL, turn_deadline_at=NULL
+					// Keep the suspended turn so reopening resumes the same stage.
+					await tx`UPDATE cbp_rounds SET status='BETTING_CLOSED', revision=revision+1, turn_deadline_at=NULL
 						WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}`;
 					await recordAction(
 						tx,
@@ -319,6 +322,23 @@ async function runMutation(
 						null,
 						requestId
 					);
+				} else if (input.operation === 'reopen') {
+					if (round.status !== 'BETTING_CLOSED' || !Number(round.betting_finished))
+						throw new CbpError('state');
+					const waiting = ((await readParticipants(tx, roundKey)) as Row[]).filter(
+						(player) =>
+							!Number(player.folded) && !Number(player.all_in) && Number(player.pending_action)
+					);
+					const next =
+						waiting.find((player) => player.user_id === round.turn_user_id) ?? waiting[0];
+					if (!next) throw new CbpError('state');
+					await tx`
+						UPDATE cbp_rounds SET status='BETTING', revision=revision+1, turn_user_id=${String(next.user_id)},
+							turn_deadline_at=TIMESTAMPADD(SECOND, ${TURN_TIMEOUT_SECONDS}, CURRENT_TIMESTAMP(3))
+						WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+					`;
+					const counter = Number(round.counter);
+					await recordAction(tx, roundKey, userId, 'REOPEN', counter, counter, 0n, null, requestId);
 				} else await processResult(tx, roundKey, round, userId, requestId, input, policy);
 				break;
 			case 'dashboard':

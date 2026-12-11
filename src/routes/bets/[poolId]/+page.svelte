@@ -397,6 +397,8 @@
 									<button name="operation" value="finish" disabled={pending || !round.canFinish}
 										>베팅 마무리</button
 									>
+								{:else if round.canReopen}
+									<button name="operation" value="reopen" disabled={pending}>마무리 취소</button>
 								{/if}
 								<button name="operation" value="cancel" class="button-danger" disabled={pending}
 									>판 무효화 및 환불</button
@@ -433,7 +435,9 @@
 												? '다음 단계 시작'
 												: event.action === 'TIMEOUT_FOLD'
 													? '시간 초과 기권'
-													: event.action}</td
+													: event.action === 'REOPEN'
+														? '마무리 취소'
+														: event.action}</td
 										>
 										<td class="align-end">{event.before} → {event.after}</td>
 										<td class="align-end"><FluerAmount value={event.amount} /></td>

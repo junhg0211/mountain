@@ -516,14 +516,16 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 					)
 			)
 		);
-		if (p.reservedAction)
-			reservation.addComponents(
-				new ButtonBuilder()
-					.setStyle(ButtonStyle.Secondary)
-					.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:clear`)
-					.setLabel(t('Clear reservation', '예약 취소', '予約取消'))
-			);
 		components.push(reservation);
+		if (p.reservedAction)
+			components.push(
+				new ActionRowBuilder<ButtonBuilder>().addComponents(
+					new ButtonBuilder()
+						.setStyle(ButtonStyle.Secondary)
+						.setCustomId(`cbp:reserve:${view.id}:${view.sequence}:clear`)
+						.setLabel(t('Clear reservation', '예약 취소', '予約取消'))
+				)
+			);
 		lines.push(
 			t(
 				'Fold/Call calls for free and folds if a payment is due.',
@@ -813,6 +815,7 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 			'reserve',
 			'advance',
 			'finish',
+			'reopen',
 			'end',
 			'join',
 			'leave',
@@ -851,7 +854,12 @@ export async function handleCbpButton(interaction: ButtonInteraction) {
 		else if (operation === 'join' || operation === 'leave')
 			mutation = { operation, sequence: Number(sequence) };
 		else if (operation === 'start') mutation = await startInput(actor, sessionId, Number(sequence));
-		else if (operation === 'advance' || operation === 'finish' || operation === 'cancel')
+		else if (
+			operation === 'advance' ||
+			operation === 'finish' ||
+			operation === 'reopen' ||
+			operation === 'cancel'
+		)
 			mutation = { operation, turn };
 		if (mutation) {
 			// A participant can join straight from a published dashboard without using a slash command.

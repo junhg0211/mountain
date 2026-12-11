@@ -410,11 +410,35 @@ integration(
 			turnUserId: b.userId
 		});
 		await run(a, sessionId, { operation: 'finish', turn: (await view()).round!.token });
+		const closed = (await view()).round!;
+		expect(closed).toMatchObject({ canReopen: true, turnUserId: null, turnDeadline: null });
+		await expect(run(b, sessionId, { operation: 'reopen', turn: closed.token })).rejects.toThrow(
+			'permission'
+		);
+		await run(a, sessionId, { operation: 'reopen', turn: closed.token });
+		const opened = (await view()).round!;
+		expect(opened).toMatchObject({
+			status: 'BETTING',
+			stage: 7,
+			pot: '280',
+			counter: 1,
+			turnUserId: b.userId,
+			canReopen: false
+		});
+		expect(opened.turnDeadline).toBeGreaterThan(Date.now());
+		await expect(run(a, sessionId, { operation: 'reopen', turn: closed.token })).rejects.toThrow(
+			'stale'
+		);
+		await act(b, 'CALL');
+		await run(a, sessionId, { operation: 'finish', turn: (await view()).round!.token });
 		await run(a, sessionId, {
 			operation: 'result',
 			winners: [a.userId],
 			turn: (await view()).round!.token
 		});
+		await expect(
+			run(a, sessionId, { operation: 'reopen', turn: (await view()).round!.token })
+		).rejects.toThrow('state');
 		await expect(
 			run(b, sessionId, { operation: 'end', version: (await view()).version })
 		).rejects.toThrow('permission');
@@ -682,8 +706,13 @@ integration(
 		await next.start();
 		await run(b, next.sessionId, { operation: 'reserve', sequence: 1, action: 'UP' });
 		await run(a, next.sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
+		await run(a, next.sessionId, { operation: 'reserve', sequence: 1, action: 'CALL' });
 		expect(await playReservedTurn(nextKey, b.userId, 1)).toBe(true);
 		expect((await sessionView(nextKey)).round?.counter).toBe(1);
+		expect(await playReservedTurn(nextKey, a.userId, 2)).toBe(true);
+		expect((await sessionView(nextKey)).events).toContainEqual(
+			expect.objectContaining({ userId: a.userId, action: 'CALL', amount: '40' })
+		);
 	},
 	20_000
 );

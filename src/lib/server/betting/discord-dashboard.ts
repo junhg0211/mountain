@@ -57,6 +57,16 @@ export function personalButtons(view: SessionView, language: Language, host: boo
 			);
 		return [row];
 	}
+	if (round?.canReopen && host) {
+		return [
+			new ActionRowBuilder<ButtonBuilder>().addComponents(
+				new ButtonBuilder()
+					.setStyle(ButtonStyle.Secondary)
+					.setCustomId(`cbp:reopen:${view.id}:${round.token}`)
+					.setLabel(localized(language, 'Reopen betting', '마무리 취소', 'ベットを再開'))
+			)
+		];
+	}
 	if (round?.canAdvance && host) {
 		return [
 			new ActionRowBuilder<ButtonBuilder>().addComponents(

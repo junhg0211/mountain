@@ -45,6 +45,7 @@ export const actions: Actions = {
 				'end',
 				'advance',
 				'finish',
+				'reopen',
 				'result',
 				'settle',
 				'cancel'
@@ -97,6 +98,7 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 				winners: form.getAll('winner').filter((id): id is string => typeof id === 'string')
 			};
 		case 'finish':
+		case 'reopen':
 		case 'advance':
 		case 'settle':
 		case 'cancel':

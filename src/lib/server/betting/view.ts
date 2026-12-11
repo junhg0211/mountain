@@ -238,6 +238,8 @@ export async function sessionView(key: SessionKey, userId?: string) {
 						participants.every(
 							(player) => player.folded || player.acceptedCounter === Number(dbRound.counter)
 						),
+					canReopen:
+						dbRound.status === 'BETTING_CLOSED' && Boolean(Number(dbRound.betting_finished)),
 					canAdvance:
 						!Number(dbRound.betting_finished) &&
 						canAdvanceBettingStage(
@@ -260,7 +262,10 @@ export async function sessionView(key: SessionKey, userId?: string) {
 					fee: dbRound.status === 'SETTLED' ? String(dbRound.fee) : '0',
 					turnDeadline:
 						dbRound.turn_deadline == null ? null : Math.floor(Number(dbRound.turn_deadline) * 1000),
-					turnUserId: dbRound.turn_user_id ? String(dbRound.turn_user_id) : null,
+					turnUserId:
+						dbRound.status === 'BETTING' && dbRound.turn_user_id
+							? String(dbRound.turn_user_id)
+							: null,
 					token: roundToken(sequence, Number(dbRound.revision)),
 					condition: readCondition(dbRound),
 					target: String(targetAmount(readCondition(dbRound), Number(dbRound.counter))),

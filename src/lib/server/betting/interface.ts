@@ -71,7 +71,7 @@ export async function applyMutation(
 	if (input.operation !== 'reserve') refreshBettingViews(actor.guildId, sessionId, changed);
 	if (
 		changed &&
-		['start', 'act', 'advance', 'finish', 'result', 'settle', 'cancel', 'end'].includes(
+		['start', 'act', 'advance', 'finish', 'reopen', 'result', 'settle', 'cancel', 'end'].includes(
 			input.operation
 		)
 	)

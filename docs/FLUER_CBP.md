@@ -44,8 +44,8 @@ exits the round and forfeits any stake if the round settles. Call pays the curre
 Up and Jump raise by one and two counters and reopen action for the other players who can still act.
 Each turn lasts 60 seconds by default. Set `CBP_TURN_TIMEOUT_SECONDS` to an integer from 1 to 3600
 to configure new turns. A player who runs out of time folds automatically. Deadlines survive restarts.
-While waiting for a turn, players can reserve one Fold, Fold/Call, Up, or Jump in the web or
-Discord panel. Fold/Call calls when no further payment is due and folds otherwise. Up and Jump
+While waiting for a turn, players can reserve one Fold, Fold/Call, Call, Up, or Jump in the web or
+Discord panel. Fold/Call calls when no further payment is due and folds otherwise. Call matches the current bet if affordable. Up and Jump
 use the counter at execution time. Reservations can be changed or cancelled and clear when used
 or when a reserved raise cannot be afforded or would exceed the maximum counter.
 
@@ -54,6 +54,7 @@ current bet and at least two players can still act. The next stage starts with t
 player in turn order after the final action. Each stage keeps the counter, paid amounts,
 and shared pot. The host can finish betting once active players have matched the current counter, then enter the winners. Once the hand is settled or
 cancelled, the host or a server manager can permanently close the game with **게임 종료**.
+Before settlement, **마무리 취소** resumes the suspended turn with a fresh deadline.
 
 All-in is a short or exact Call. It commits the available wallet balance when that amount is
 positive and no greater than the call due. There is no daily wager limit.
