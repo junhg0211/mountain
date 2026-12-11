@@ -244,15 +244,15 @@ async function execute(interaction: ChatInputCommandInteraction) {
 	}
 
 	if (subcommand === 'get') {
+		await interaction.deferReply();
 		const memo = await getGuildMemo(interaction.guildId, key);
 		if (!memo) {
-			await interaction.reply({
+			await interaction.editReply({
 				content: {
 					en: `No memo named **${key}** exists.`,
 					ko: `**${key}** 메모가 없어요.`,
 					ja: `**${key}**というメモはありません。`
-				}[lang],
-				flags: MessageFlags.Ephemeral
+				}[lang]
 			});
 			return;
 		}
@@ -269,7 +269,7 @@ async function execute(interaction: ChatInputCommandInteraction) {
 			files.push(
 				new AttachmentBuilder(Buffer.from(memo.attachmentData), { name: memo.attachmentName })
 			);
-		await interaction.reply({ content, files, allowedMentions: { parse: [] } });
+		await interaction.editReply({ content, files, allowedMentions: { parse: [] } });
 		return;
 	}
 
