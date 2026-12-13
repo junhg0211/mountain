@@ -1,82 +1,134 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 
-	let { turn }: { turn: string | null } = $props();
+	type BettingEvent = { id: string; userId: string; action: string };
+	let {
+		scope,
+		userId,
+		events,
+		turn
+	}: { scope: string; userId?: string; events: BettingEvent[]; turn: string | null } = $props();
+
+	// MIDI notes in C major, with A4 tuned to 440 Hz.
+	const pitch = { lowC: 48, c: 60, d: 62, e: 64, f: 65, g: 67, highC: 72 };
+	const fold = [pitch.c, pitch.lowC];
+	const actionSounds = new Map<string, number[]>([
+		['FOLD', fold],
+		['TIMEOUT_FOLD', fold],
+		['CALL', [pitch.c, pitch.e]],
+		['UP', [pitch.c, pitch.g]],
+		['JUMP', [pitch.c, pitch.highC]],
+		['ALL_IN', [pitch.g, pitch.c, pitch.d, pitch.g]]
+	]);
+	const turnSound = [pitch.c, pitch.f, pitch.g];
 	const preferenceKey = 'mountain:betting-turn-sound';
-	let enabled = $state(false);
-	let ready = $state(false);
+	let enabled = $state(true);
 	let unavailable = $state(false);
 	let context: AudioContext | undefined;
+	let resuming: AudioContext | undefined;
+	let nextSoundAt = 0;
+	let lastScope: string | undefined;
+	let lastEventId = 0n;
 	let lastTurn: string | null = null;
-	let resuming = false;
+
+	function closeAudio() {
+		const audio = context;
+		context = undefined;
+		nextSoundAt = 0;
+		if (audio) void audio.close().catch(() => {});
+	}
 
 	onMount(() => {
 		try {
-			enabled = localStorage.getItem(preferenceKey) === 'on';
+			enabled = localStorage.getItem(preferenceKey) !== 'off';
 		} catch {
-			// Audio is still available for this page when browser storage is blocked.
+			// The default still applies when browser storage is blocked.
 		}
-		return () => {
-			const audio = context;
-			context = undefined;
-			if (audio) void audio.close().catch(() => {});
-		};
+		return closeAudio;
 	});
 
-	function play(audio: AudioContext) {
-		for (const [index, frequency] of [660, 880].entries()) {
-			const start = audio.currentTime + 0.015 + index * 0.12;
+	function play(audio: AudioContext, notes: readonly number[], ending = 0.16) {
+		let start = Math.max(audio.currentTime + 0.015, nextSoundAt);
+		for (const [index, note] of notes.entries()) {
+			const duration = index === notes.length - 1 ? ending : 0.12;
 			const tone = audio.createOscillator();
 			const volume = audio.createGain();
 			tone.type = 'sine';
-			tone.frequency.value = frequency;
+			tone.frequency.value = 440 * 2 ** ((note - 69) / 12);
 			volume.gain.setValueAtTime(0, start);
-			volume.gain.linearRampToValueAtTime(0.16, start + 0.02);
-			volume.gain.exponentialRampToValueAtTime(0.001, start + 0.2);
+			volume.gain.linearRampToValueAtTime(0.16, start + 0.015);
+			volume.gain.exponentialRampToValueAtTime(0.001, start + duration);
 			tone.connect(volume).connect(audio.destination);
 			tone.start(start);
-			tone.stop(start + 0.21);
+			tone.stop(start + duration);
+			tone.onended = () => {
+				tone.disconnect();
+				volume.disconnect();
+			};
+			start += duration;
 		}
+		nextSoundAt = start + 0.06;
 	}
 
 	function notifyTurn(current: string | null) {
 		if (!current || current === lastTurn || !enabled || context?.state !== 'running') return;
 		lastTurn = current;
-		play(context);
+		play(context, turnSound);
 	}
 
 	$effect(() => {
+		const newestId = BigInt(events[0]?.id ?? '0');
+		if (scope !== lastScope) {
+			// Opening a game establishes a baseline for its history.
+			lastScope = scope;
+			lastEventId = newestId;
+			lastTurn = null;
+		} else if (newestId > lastEventId) {
+			if (enabled && context?.state === 'running') {
+				for (const event of [...events].reverse()) {
+					if (event.userId === userId || BigInt(event.id) <= lastEventId) continue;
+					const notes = actionSounds.get(event.action);
+					if (notes) play(context, notes, event.action === 'ALL_IN' ? 0.32 : undefined);
+				}
+			}
+			lastEventId = newestId;
+		}
 		notifyTurn(turn);
 	});
 
 	async function unlock() {
-		if (!enabled || unavailable || resuming || context?.state === 'running') return;
+		if (
+			!enabled ||
+			unavailable ||
+			context?.state === 'running' ||
+			(context && context === resuming)
+		)
+			return;
 		if (!window.AudioContext) {
 			unavailable = true;
 			return;
 		}
-		resuming = true;
+		const audio = (context ??= new AudioContext());
+		resuming = audio;
 		try {
-			const audio = (context ??= new AudioContext());
 			await audio.resume();
-			if (context !== audio) return;
-			ready = audio.state === 'running';
-			notifyTurn(turn);
+			if (context === audio) notifyTurn(turn);
 		} catch {
-			ready = false;
+			// A subsequent user gesture can retry browser audio activation.
 		} finally {
-			resuming = false;
+			if (resuming === audio) resuming = undefined;
 		}
 	}
 
 	function toggle() {
-		enabled = !enabled || !ready;
+		enabled = !enabled;
 		try {
 			localStorage.setItem(preferenceKey, enabled ? 'on' : 'off');
 		} catch {
 			// The toggle still works for this page.
 		}
 		if (enabled) void unlock();
+		else closeAudio();
 	}
 </script>
 
@@ -85,11 +137,11 @@
 <button
 	type="button"
 	class="turn-sound"
-	aria-pressed={enabled && ready}
+	aria-pressed={enabled && !unavailable}
 	disabled={unavailable}
 	onclick={toggle}
 >
-	{unavailable ? '턴 소리 사용 불가' : enabled && ready ? '턴 소리 켜짐' : '턴 소리 켜기'}
+	{unavailable ? '베팅 소리 사용 불가' : enabled ? '베팅 소리 켜짐' : '베팅 소리 꺼짐'}
 </button>
 
 <style>
