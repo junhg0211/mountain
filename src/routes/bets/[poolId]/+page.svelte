@@ -172,6 +172,9 @@
 				<span>개설자 {view.ownerName}</span><span class="game-id">#{view.id}</span>
 				{#if !view.ended}
 					<TurnSound
+						scope={JSON.stringify([data.guildId, view.userId, view.id])}
+						userId={view.userId}
+						events={view.events}
 						turn={isMyTurn && round && remainingSeconds !== 0 ? `${view.id}:${round.token}` : null}
 					/>
 				{/if}

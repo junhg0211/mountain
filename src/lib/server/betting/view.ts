@@ -208,7 +208,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		);
 		const actionRows = dbRound
 			? await tx`
-			SELECT a.user_id, u.username, a.action, a.counter_before, a.counter_after,
+			SELECT CAST(a.id AS CHAR) AS id, a.user_id, u.username, a.action, a.counter_before, a.counter_after,
 				CAST(a.additional_amount AS CHAR) AS amount, a.created_at
 			FROM cbp_actions a LEFT JOIN users u ON u.id=a.user_id
 			WHERE a.guild_id=${guildId} AND a.session_id=${sessionId} AND a.sequence=${sequence}
@@ -216,6 +216,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		`
 			: [];
 		const events = (actionRows as Row[]).map((row) => ({
+			id: String(row.id),
 			userId: String(row.user_id),
 			name: String(row.username ?? row.user_id),
 			action: String(row.action),
