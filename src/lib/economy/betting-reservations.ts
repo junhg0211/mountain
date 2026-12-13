@@ -1,5 +1,5 @@
 export const RESERVATION_BUTTONS = ['FOLD_CALL', 'SAME_CALL', 'SAME_UP', 'JUMP_CALL'] as const;
-type ReservationButton = (typeof RESERVATION_BUTTONS)[number];
+export type ReservationButton = (typeof RESERVATION_BUTTONS)[number];
 const OTHER_STORED_ACTIONS = ['FOLD', 'CALL', 'UP', 'JUMP', 'CALL_FOLD', 'UP_CALL'] as const;
 export type StoredReservationAction = ReservationButton | (typeof OTHER_STORED_ACTIONS)[number];
 export type Reservation = { action: StoredReservationAction; ceiling?: number };
@@ -23,6 +23,31 @@ export function reservationIncrease(action: StoredReservationAction | null) {
 			return COUNTER_INCREASE[action];
 		default:
 			return null;
+	}
+}
+
+export function resolveReservation(
+	action: StoredReservationAction,
+	ceiling: number | null,
+	counter: number,
+	paymentDue: boolean
+): 'FOLD' | 'CALL' | 'UP' | 'JUMP' | null {
+	switch (action) {
+		case 'FOLD_CALL':
+			return paymentDue ? 'FOLD' : 'CALL';
+		case 'CALL_FOLD':
+			return ceiling === null ? null : counter > ceiling ? 'FOLD' : 'CALL';
+		case 'SAME_UP':
+			if (ceiling === null || counter > ceiling + 1) return null;
+			return counter > ceiling ? 'CALL' : 'UP';
+		case 'SAME_CALL':
+		case 'UP_CALL':
+		case 'JUMP_CALL':
+			return ceiling !== null && counter <= ceiling ? 'CALL' : null;
+		case 'CALL':
+			return ceiling === null || counter <= ceiling ? 'CALL' : null;
+		default:
+			return action;
 	}
 }
 

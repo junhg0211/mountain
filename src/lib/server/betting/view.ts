@@ -137,7 +137,7 @@ export async function listPastSessions(guildId: string, page: number) {
 export async function sessionView(key: SessionKey, userId?: string) {
 	const { guildId, sessionId } = key;
 	const db = await getDB();
-	await ensurePolicy(db, guildId);
+	// Session creation initializes the guild policy before inserting the session.
 	const view = await db.begin(async (tx) => {
 		await assertCbpAvailable(tx, guildId);
 		const [session] = await readSession(tx, key);

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { resolveReservation } from '../../economy/betting-reservations';
 import { MAX_FLUER, parseFluer } from '../economy/fluer/units';
 import { purchasePrice } from '../economy/fluer/purchase';
 import { PURCHASE_RATE } from '../economy/fluer/rate-policy';
@@ -66,4 +67,16 @@ test('finish is available whenever active bets are matched', () => {
 	expect(canFinishBetting('BETTING', true)).toBe(true);
 	expect(canFinishBetting('BETTING', false)).toBe(false);
 	expect(canFinishBetting('SETTLED', true)).toBe(false);
+});
+
+test('resolves the four reservation buttons against the counter when the turn arrives', () => {
+	expect(resolveReservation('FOLD_CALL', null, 2, true)).toBe('FOLD');
+	expect(resolveReservation('FOLD_CALL', null, 2, false)).toBe('CALL');
+	expect(resolveReservation('SAME_CALL', 2, 2, true)).toBe('CALL');
+	expect(resolveReservation('SAME_CALL', 2, 3, true)).toBeNull();
+	expect(resolveReservation('SAME_UP', 2, 2, true)).toBe('UP');
+	expect(resolveReservation('SAME_UP', 2, 3, true)).toBe('CALL');
+	expect(resolveReservation('SAME_UP', 2, 4, true)).toBeNull();
+	expect(resolveReservation('JUMP_CALL', 4, 4, true)).toBe('CALL');
+	expect(resolveReservation('JUMP_CALL', 4, 5, true)).toBeNull();
 });

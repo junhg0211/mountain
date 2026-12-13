@@ -6,18 +6,25 @@ import { selectGuildContext } from '../guild-context';
 import { verifiedActor } from './interface';
 import { CbpError } from './storage';
 
-export async function webActor(
-	cookies: Cookies,
-	guildId: string,
-	{ allowCached = false, management = false } = {}
-) {
+type VerificationOptions = { allowCached?: boolean; management?: boolean };
+
+export async function webActor(cookies: Cookies, guildId: string, options?: VerificationOptions) {
 	const user = await getSessionUser(cookies);
 	if (!user) redirect(303, '/login');
 	const db = await getDB();
 	const rows = await db`SELECT 1 FROM user_guilds WHERE guild_id=${guildId} AND user_id=${user.id}`;
 	if (!rows.length) error(403, '서버 접근 권한이 없습니다.');
+	return verifiedWebActor(guildId, user.id, options);
+}
+
+// Page loads already verified the local membership through selectWebGuild.
+export async function verifiedWebActor(
+	guildId: string,
+	userId: string,
+	{ allowCached = false, management = false }: VerificationOptions = {}
+) {
 	try {
-		return await verifiedActor(guildId, user.id, { allowCached, management });
+		return await verifiedActor(guildId, userId, { allowCached, management });
 	} catch (cause) {
 		if (cause instanceof CbpError && cause.code === 'membership')
 			error(403, '서버 접근 권한이 없습니다.');
@@ -42,7 +49,7 @@ export async function selectWebGuild(cookies: Cookies, requested: string | null)
 		id: String(row.guild_id),
 		name: row.guild_name
 	}));
-	return { guilds, guildId: selectGuildContext(cookies, requested, guilds) };
+	return { guilds, userId: user.id, guildId: selectGuildContext(cookies, requested, guilds) };
 }
 
 export function formText(form: FormData, key: string) {
