@@ -7,14 +7,20 @@ import { createSession } from '$lib/server/betting/service';
 import { listSessions, listPastSessions, fluerOverview } from '$lib/server/betting/view';
 import { CbpError } from '$lib/server/betting/storage';
 import { errorMessage } from '$lib/server/betting/messages';
-import { bettingUnavailable, formText, selectWebGuild, webActor } from '$lib/server/betting/web';
+import {
+	bettingUnavailable,
+	formText,
+	selectWebGuild,
+	verifiedWebActor,
+	webActor
+} from '$lib/server/betting/web';
 import { confirmFluerPurchase, createFluerQuote } from '$lib/server/economy/fluer/purchase';
 import { publishBettingUpdate } from '$lib/server/realtime';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ cookies, url, depends, setHeaders }) => {
 	depends('cbp:live');
-	const { guildId, guilds } = await selectWebGuild(cookies, url.searchParams.get('guild'));
+	const { guildId, guilds, userId } = await selectWebGuild(cookies, url.searchParams.get('guild'));
 	if (!guildId)
 		return {
 			guildId,
@@ -25,7 +31,7 @@ export const load: PageServerLoad = async ({ cookies, url, depends, setHeaders }
 			maintenance: false,
 			requestId: ''
 		};
-	const actor = await webActor(cookies, guildId, { allowCached: true }).catch((cause) => {
+	const actor = await verifiedWebActor(guildId, userId, { allowCached: true }).catch((cause) => {
 		const message = bettingUnavailable(cause, setHeaders);
 		if (message) error(503, message);
 		throw cause;

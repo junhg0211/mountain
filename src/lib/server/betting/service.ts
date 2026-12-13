@@ -1,5 +1,6 @@
 import {
 	reservationIncrease,
+	resolveReservation,
 	isStoredReservationAction,
 	type Reservation
 } from '../../economy/betting-reservations';
@@ -58,7 +59,7 @@ export interface Actor {
 export type Mutation =
 	| { operation: 'join' | 'leave'; sequence: number }
 	| { operation: 'start'; version: number; eligibleUserIds: readonly string[] }
-	| { operation: 'act'; turn: string; action: BettingAction }
+	| { operation: 'act'; turn: string; action: BettingAction; webReservation?: boolean }
 	| ({ operation: 'reserve'; sequence: number; stage: number } & (Reservation | { action: null }))
 	| { operation: 'result'; turn: string; winners: string[] }
 	| { operation: 'advance'; turn: string }
@@ -299,7 +300,7 @@ async function runMutation(
 						policy,
 						input.action,
 						date,
-						mode
+						mode ?? (input.webReservation ? 'web-reservation' : undefined)
 					))
 				)
 					return false;
@@ -504,7 +505,7 @@ async function playTurn(
 	policy: FluerPolicy,
 	action: BettingAction,
 	date: string,
-	mode?: 'timeout' | 'reservation'
+	mode?: 'timeout' | 'reservation' | 'web-reservation'
 ) {
 	const { guildId, sessionId, sequence } = key;
 	if (round.status !== 'BETTING') throw new CbpError('state');
@@ -514,6 +515,9 @@ async function playTurn(
 	if (!player || Number(player.folded) || Number(player.all_in) || !Number(player.pending_action))
 		throw new CbpError('turn');
 
+	if (mode === 'web-reservation' && isStoredReservationAction(player.reserved_action))
+		throw new CbpError('stale');
+
 	const counter = Number(round.counter);
 	const committed = BigInt(String(player.committed_amount));
 	const condition = readCondition(round);
@@ -522,22 +526,15 @@ async function playTurn(
 		if (!isStoredReservationAction(reserved)) return false;
 		const ceiling =
 			player.reserved_call_ceiling == null ? null : Number(player.reserved_call_ceiling);
-		const aboveCeiling = ceiling !== null && counter > ceiling;
-		const boundedCall =
-			reserved === 'SAME_CALL' || reserved === 'UP_CALL' || reserved === 'JUMP_CALL';
-		const bounded = boundedCall || reserved === 'SAME_UP';
-		if (reserved === 'FOLD_CALL')
-			action = committed === targetAmount(condition, counter) ? 'CALL' : 'FOLD';
-		else if (reserved === 'CALL_FOLD') action = aboveCeiling ? 'FOLD' : 'CALL';
-		else if (reserved === 'SAME_UP') action = aboveCeiling ? 'CALL' : 'UP';
-		else if (boundedCall) action = 'CALL';
-		else action = reserved;
-		const unavailable =
-			((reserved === 'CALL' || boundedCall) && aboveCeiling) ||
-			(reserved === 'SAME_UP' && ceiling !== null && counter > ceiling + 1) ||
-			((bounded || reserved === 'CALL_FOLD') && ceiling === null);
-		const reservedCost = unavailable ? null : actionCost(condition, counter, committed, action);
+		const nextAction = resolveReservation(
+			reserved,
+			ceiling,
+			counter,
+			committed !== targetAmount(condition, counter)
+		);
+		const reservedCost = nextAction && actionCost(condition, counter, committed, nextAction);
 		if (
+			!nextAction ||
 			!reservedCost ||
 			BigInt(String(round.pot)) + reservedCost.additional > MAX_FLUER ||
 			(reservedCost.additional > 0n &&
@@ -549,6 +546,7 @@ async function playTurn(
 			`;
 			return true;
 		}
+		action = nextAction;
 	}
 	const allIn = action === 'ALL_IN';
 	const spendable = allIn ? await readWallet(tx, guildId, userId) : 0n;

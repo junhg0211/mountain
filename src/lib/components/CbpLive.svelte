@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 
-	let { guildId }: { guildId: string | null } = $props();
+	let { guildId, fastFallback = false }: { guildId: string | null; fastFallback?: boolean } =
+		$props();
 
 	$effect(() => {
 		const guild = guildId;
@@ -9,20 +10,22 @@
 		let stopped = false;
 		let denied = false;
 		let retryDelay = 2_000;
-		let reconnecting = false;
+		let connected = false;
 		let verificationRetryAt = 0;
 		let socket: WebSocket | undefined;
 		let reconnect: ReturnType<typeof setTimeout>;
-		let update: ReturnType<typeof setTimeout>;
+		let update: ReturnType<typeof setTimeout> | undefined;
 
 		function refresh() {
-			clearTimeout(update);
-			update = setTimeout(() => void invalidate('cbp:live'), 160);
+			if (update !== undefined) return;
+			update = setTimeout(() => {
+				update = undefined;
+				void invalidate('cbp:live');
+			}, 32);
 		}
 
 		function retry(retryAfter?: string | null) {
 			if (stopped || denied) return;
-			reconnecting = true;
 			const seconds = Number(retryAfter);
 			const minimumDelay = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
 			if (minimumDelay) verificationRetryAt = Date.now() + minimumDelay;
@@ -56,13 +59,14 @@
 					if (type === 'connected') {
 						verificationRetryAt = 0;
 						retryDelay = 2_000;
-						if (reconnecting) refresh();
-						reconnecting = false;
+						connected = true;
+						refresh();
 					} else if (type === 'betting-update') {
 						refresh();
 					}
 				};
 				socket.onclose = ({ code }) => {
+					connected = false;
 					if (code === 1008) denied = true;
 					retry();
 				};
@@ -71,15 +75,23 @@
 			}
 		}
 
-		const poll = setInterval(() => {
+		function refreshIfVisible() {
 			// Hold the page's last snapshot while authorization is backing off.
 			if (!denied && !document.hidden && Date.now() >= verificationRetryAt) refresh();
-		}, 60_000);
+		}
+
+		const poll = setInterval(refreshIfVisible, 60_000);
+		const fallback = setInterval(() => {
+			if (fastFallback && !connected) refreshIfVisible();
+		}, 3_000);
+		document.addEventListener('visibilitychange', refreshIfVisible);
 		void connect();
 		return () => {
 			stopped = true;
 			socket?.close();
 			clearInterval(poll);
+			clearInterval(fallback);
+			document.removeEventListener('visibilitychange', refreshIfVisible);
 			clearTimeout(reconnect);
 			clearTimeout(update);
 		};

@@ -1,12 +1,19 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { invalidate } from '$app/navigation';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import Live from '$lib/components/CbpLive.svelte';
 	import TurnSound from '$lib/components/CbpTurnSound.svelte';
 	import FluerAmount from '$lib/components/FluerAmount.svelte';
 	import { statusLabel } from '$lib/economy/fluer-display';
 	import '$lib/components/cbp.css';
-	import { RESERVATION_BUTTONS, reservationLabel } from '$lib/economy/betting-reservations';
+	import {
+		RESERVATION_BUTTONS,
+		reservationIncrease,
+		reservationLabel,
+		resolveReservation,
+		type ReservationButton
+	} from '$lib/economy/betting-reservations';
 
 	let { data, form } = $props();
 	let view = $derived(data.view);
@@ -23,6 +30,72 @@
 	let showBalances = $derived(view.participants.some((player) => player.balance !== null));
 	let hasPayout = $derived(view.participants.some((player) => player.payout !== null));
 
+	let submittingReservation = false;
+	let actionForm: HTMLFormElement | undefined = $state();
+	let reservation = $state<{
+		scope: string;
+		action: ReservationButton;
+		ceiling: number | null;
+	} | null>(null);
+	let reservationScope = $derived(
+		round?.status === 'BETTING'
+			? JSON.stringify([data.guildId, view.userId, view.id, view.sequence, round.stage])
+			: null
+	);
+	let localReservation = $derived(reservation?.scope === reservationScope ? reservation : null);
+	let reservedAction = $derived(localReservation?.action ?? view.personal?.reservedAction);
+	let reservationCeiling = $derived(
+		localReservation ? localReservation.ceiling : (view.personal?.reservationCeiling ?? null)
+	);
+
+	function reserve(action: ReservationButton) {
+		if (!round || !reservationScope || !view.personal?.canReserve || view.personal.reservedAction)
+			return;
+		const increase = reservationIncrease(action);
+		reservation = {
+			scope: reservationScope,
+			action,
+			ceiling:
+				increase === null ? null : Math.min(round.condition.maxCounter, round.counter + increase)
+		};
+	}
+
+	$effect(() => {
+		if (!reservation) return;
+		if (
+			!localReservation ||
+			!round ||
+			view.personal?.reservedAction ||
+			(!isMyTurn && !view.personal?.canReserve)
+		) {
+			reservation = null;
+			return;
+		}
+		if (!isMyTurn || pending || !actionForm) return;
+		const action = resolveReservation(
+			localReservation.action,
+			localReservation.ceiling,
+			round.counter,
+			view.personal?.committed !== round.target
+		);
+		const button = action
+			? actionForm.querySelector<HTMLButtonElement>(`button[name="action"][value="${action}"]`)
+			: null;
+		reservation = null;
+		if (
+			button &&
+			!button.disabled &&
+			(round.turnDeadline === null || Date.now() < round.turnDeadline)
+		) {
+			submittingReservation = true;
+			try {
+				actionForm.requestSubmit(button);
+			} finally {
+				submittingReservation = false;
+			}
+		}
+	});
+
 	let now = $state(Date.now());
 	let remainingSeconds = $derived(
 		round?.turnDeadline == null ? null : Math.max(0, Math.ceil((round.turnDeadline - now) / 1000))
@@ -34,12 +107,15 @@
 		return () => clearInterval(timer);
 	});
 
-	const submit: SubmitFunction = ({ cancel }) => {
+	const submit: SubmitFunction = ({ cancel, formData }) => {
 		if (pending) return cancel();
 		pending = true;
-		return async ({ update }) => {
+		if (submittingReservation) formData.set('webReservation', 'true');
+		return async ({ result, update }) => {
 			try {
-				await update({ reset: false });
+				if (result.type === 'success' || (result.type === 'failure' && result.status === 409))
+					await invalidate('cbp:live');
+				await update({ reset: false, invalidateAll: false });
 			} finally {
 				pending = false;
 			}
@@ -84,7 +160,7 @@
 
 <svelte:head><title>{view.title} · Fluer 베팅</title></svelte:head>
 
-<Live guildId={data.guildId} />
+<Live guildId={data.guildId} fastFallback={Boolean(localReservation)} />
 <main class="cbp page-flow">
 	<header class="page-header">
 		<a class="back-link" href={`/bets?guild=${data.guildId}`}
@@ -239,6 +315,7 @@
 								action={moveUrl}
 								use:enhance={submit}
 								class="action-grid"
+								bind:this={actionForm}
 								aria-label="베팅 행동"
 							>
 								{@render fields('act')}
@@ -260,41 +337,43 @@
 									</button>
 								{/each}
 							</form>
-							{#if view.personal?.canReserve || view.personal?.reservedAction}
-								<form
-									method="POST"
-									action={moveUrl}
-									use:enhance={submit}
-									class="form-inline"
-									aria-label="행동 예약"
-								>
-									{@render fields('reserve')}
-									<input type="hidden" name="stage" value={round.stage} />
+							{#if view.personal?.canReserve || reservedAction}
+								<div class="form-inline" role="group" aria-label="행동 예약">
 									{#each RESERVATION_BUTTONS as action (action)}
 										<button
-											name="reservation"
-											value={action}
-											aria-pressed={view.personal.reservedAction === action}
-											class:button-primary={view.personal.reservedAction === action}
-											disabled={pending || !view.personal.canReserve}
+											type="button"
+											aria-pressed={reservedAction === action}
+											class:button-primary={reservedAction === action}
+											disabled={!view.personal?.canReserve ||
+												Boolean(view.personal?.reservedAction)}
+											onclick={() => reserve(action)}
 										>
 											{reservationLabel(action, '콜', '유지 CALL', '유지 UP')}
 										</button>
 									{/each}
-									{#if view.personal.reservedAction}
-										<button name="reservation" value="clear" disabled={pending}>예약 취소</button>
+									{#if view.personal?.reservedAction}
+										<form method="POST" action={moveUrl} use:enhance={submit}>
+											{@render fields('reserve')}
+											<input type="hidden" name="stage" value={round.stage} />
+											<button name="reservation" value="clear" disabled={pending}
+												>서버 예약 취소</button
+											>
+										</form>
+									{:else if localReservation}
+										<button type="button" onclick={() => (reservation = null)}>예약 취소</button>
 									{/if}
-								</form>
-								{#if view.personal.reservationCeiling !== null}
+								</div>
+								{#if reservationCeiling !== null}
 									<p class="muted">
-										{#if view.personal.reservedAction === 'SAME_UP'}
-											카운터 {view.personal.reservationCeiling}에서 UP · +1이면 CALL
+										{#if reservedAction === 'SAME_UP'}
+											카운터 {reservationCeiling}에서 UP · +1이면 CALL
 										{:else}
-											콜 한도 · 카운터 {view.personal.reservationCeiling} · 초과 시
-											{view.personal.reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
+											콜 한도 · 카운터 {reservationCeiling} · 초과 시
+											{reservedAction === 'CALL_FOLD' ? '폴드' : '직접 선택'}
 										{/if}
 									</p>
 								{/if}
+								<p class="muted">웹 예약은 이 화면을 열어 둔 동안 실행됩니다.</p>
 							{/if}
 							<details class="action-help">
 								<summary>올인 규칙</summary>

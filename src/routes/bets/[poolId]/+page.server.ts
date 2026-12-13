@@ -1,4 +1,3 @@
-import { isReservationButton } from '$lib/economy/betting-reservations';
 import { isDiscordGuildUnavailable } from '$lib/server/discord/guild-lookups';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { applyMutation, startInput } from '$lib/server/betting/interface';
@@ -12,16 +11,17 @@ import {
 	formInteger,
 	formText,
 	selectWebGuild,
+	verifiedWebActor,
 	webActor
 } from '$lib/server/betting/web';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ cookies, params, url, depends, setHeaders }) => {
 	depends('cbp:live');
-	const { guildId } = await selectWebGuild(cookies, url.searchParams.get('guild'));
+	const { guildId, userId } = await selectWebGuild(cookies, url.searchParams.get('guild'));
 	if (!guildId) redirect(303, '/bets');
 	try {
-		const actor = await webActor(cookies, guildId, { allowCached: true, management: true });
+		const actor = await verifiedWebActor(guildId, userId, { allowCached: true, management: true });
 		const view = await sessionView({ guildId, sessionId: params.poolId }, actor.userId);
 		return { guildId, view, canManage: actor.canManage, requestId: crypto.randomUUID() };
 	} catch (cause) {
@@ -82,18 +82,21 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 		case 'act': {
 			const action = formText(form, 'action') as BettingAction;
 			if (!ACTIONS.includes(action)) throw new CbpError('invalid');
-			return { operation, turn, action };
+			return {
+				operation,
+				turn,
+				action,
+				webReservation: formText(form, 'webReservation') === 'true'
+			};
 		}
-		case 'reserve': {
-			const action = formText(form, 'reservation');
-			if (action !== 'clear' && !isReservationButton(action)) throw new CbpError('invalid');
+		case 'reserve':
+			if (formText(form, 'reservation') !== 'clear') throw new CbpError('invalid');
 			return {
 				operation,
 				sequence: formInteger(form, 'sequence'),
 				stage: formInteger(form, 'stage'),
-				action: action === 'clear' ? null : action
+				action: null
 			};
-		}
 		case 'result':
 			return {
 				operation,

@@ -692,6 +692,14 @@ integration(
 		expect((await sessionView(key, b.userId)).personal?.reservedAction).toBe('CALL_FOLD');
 		expect((await sessionView(key, a.userId)).participants[1]).not.toHaveProperty('reservedAction');
 		await run(a, game.sessionId, { operation: 'act', action: 'CALL', turn: '1:0' });
+		await expect(
+			run(b, game.sessionId, {
+				operation: 'act',
+				action: 'UP',
+				turn: '1:1',
+				webReservation: true
+			})
+		).rejects.toThrow('stale');
 		expect(await playReservedTurn(key, b.userId, 1)).toBe(true);
 		expect((await sessionView(key)).events[0]).toMatchObject({ action: 'CALL', amount: '0' });
 		expect(await playReservedTurn(key, c.userId, 2)).toBe(true);

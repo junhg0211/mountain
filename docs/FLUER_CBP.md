@@ -43,7 +43,10 @@ exits the round and forfeits any stake if the round settles. Call pays the curre
 Up and Jump raise by one and two counters and reopen action for the other players who can still act.
 Each turn lasts 60 seconds by default. Set `CBP_TURN_TIMEOUT_SECONDS` to an integer from 1 to 3600
 to configure new turns. A player who runs out of time folds automatically. Deadlines survive restarts.
-While waiting for a turn, players can reserve an action with one button in the web or Discord panel.
+While waiting for a turn, players can reserve an action in the web or Discord panel.
+Web reservations live in the open game page and submit a normal authenticated action when the turn
+arrives. Leaving or reloading the page clears the reservation. Discord reservations run on the
+server and take precedence if the player has also reserved a web action.
 Call if unchanged calls at the reserved counter, and Jump/Call allows up to two steps of increase.
 Up if unchanged raises one step if the counter is unchanged, or calls if it rose one step.
 Above a reservation’s threshold, the turn remains open for a manual choice. Fold/Call folds if a payment is due.
