@@ -196,7 +196,6 @@ export async function sessionView(key: SessionKey, userId?: string) {
 				name: String(row.username),
 				committed: String(row.committed_amount),
 				acceptedCounter: Number(row.committed_counter),
-				lastAction: row.last_action ? String(row.last_action) : null,
 				folded: Boolean(Number(row.folded)),
 				allIn: Boolean(Number(row.all_in)),
 				pending: Boolean(Number(row.pending_action)),
@@ -225,30 +224,24 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			amount: String(row.amount),
 			createdAt: new Date(row.created_at as Date | string).toISOString()
 		}));
-		const checkedPlayers = new Set<string>();
-		if (participants.some((player) => player.lastAction === 'CALL' && !player.pending)) {
-			const checks = await tx`
-				SELECT p.user_id FROM cbp_participants p
+		const lastActions = dbRound
+			? await tx`
+				SELECT p.user_id,
+					CASE WHEN a.action='CALL' AND a.additional_amount=0 THEN 'CHECK' ELSE a.action END AS action
+				FROM cbp_participants p
+				JOIN cbp_actions a ON a.id=(
+					SELECT recent.id FROM cbp_actions recent
+					WHERE recent.guild_id=p.guild_id AND recent.session_id=p.session_id
+						AND recent.sequence=p.sequence AND recent.user_id=p.user_id
+						AND recent.action IN ('FOLD', 'TIMEOUT_FOLD', 'CALL', 'UP', 'JUMP', 'ALL_IN')
+					ORDER BY recent.id DESC LIMIT 1
+				)
 				WHERE p.guild_id=${guildId} AND p.session_id=${sessionId} AND p.sequence=${sequence}
-					AND p.last_action='CALL' AND p.pending_action=FALSE AND (
-						SELECT a.additional_amount FROM cbp_actions a
-						WHERE a.guild_id=p.guild_id AND a.session_id=p.session_id AND a.sequence=p.sequence
-							AND a.user_id=p.user_id AND a.action='CALL'
-						ORDER BY a.id DESC LIMIT 1
-					)=0
-			`;
-			for (const check of checks) checkedPlayers.add(String(check.user_id));
-		}
-		const [lastRaise] =
-			Number(dbRound?.counter) > 0
-				? await tx`
-				SELECT user_id FROM cbp_actions
-				WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
-					AND action IN ('UP', 'JUMP') AND counter_after>counter_before
-				ORDER BY id DESC LIMIT 1
 			`
-				: [];
-		const lastRaiserId = lastRaise ? String(lastRaise.user_id) : null;
+			: [];
+		const lastActionByPlayer = new Map<string, string>(
+			lastActions.map((row: Row) => [String(row.user_id), String(row.action)])
+		);
 		const stage = dbRound ? await readBettingStage(tx, roundKey) : 1;
 		const [latest, previous, beforePrevious] = events;
 		let stageEndingEvent: (typeof events)[number] | undefined;
@@ -360,8 +353,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			participants: participants.map(
 				({ reservedAction: _, reservationCeiling: __, ...player }) => ({
 					...player,
-					checked: checkedPlayers.has(player.userId),
-					lastRaiser: player.userId === lastRaiserId,
+					lastAction: lastActionByPlayer.get(player.userId) ?? null,
 					balance: participantBalances.get(player.userId) ?? null
 				})
 			),

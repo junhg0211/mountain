@@ -27,6 +27,16 @@
 		view.participants.find((player) => player.userId === round?.turnUserId)?.name
 	);
 	let isMyTurn = $derived(Boolean(round?.turnUserId && round.turnUserId === view.userId));
+	const playerActionLabels = new Map([
+		['CHECK', '체크'],
+		['CALL', '콜'],
+		['UP', '하프'],
+		['JUMP', '레이즈'],
+		['ALL_IN', '올인'],
+		['FOLD', '기권'],
+		['TIMEOUT_FOLD', '시간 초과 기권']
+	]);
+
 	let showBalances = $derived(view.participants.some((player) => player.balance !== null));
 	let hasPayout = $derived(view.participants.some((player) => player.payout !== null));
 
@@ -452,19 +462,13 @@
 										<th scope="row">{player.name}</th>
 										<td>
 											<div class="player-status">
-												<span
-													>{player.folded
-														? '기권'
-														: player.allIn
-															? '올인'
-															: player.userId === round.turnUserId
-																? '행동 차례'
-																: player.checked
-																	? '체크'
-																	: '참가'}</span
-												>
-												{#if player.lastRaiser}
-													<span class="raise-tag">마지막 인상</span>
+												{#if player.userId === round.turnUserId}<span>행동 차례</span>{/if}
+												{#if player.lastAction}
+													<span class="player-action"
+														>{playerActionLabels.get(player.lastAction)}</span
+													>
+												{:else if player.userId !== round.turnUserId}
+													<span>참가</span>
 												{/if}
 											</div>
 										</td>

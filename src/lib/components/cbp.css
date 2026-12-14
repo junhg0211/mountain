@@ -745,11 +745,11 @@ body:has(.cbp) {
 	align-items: center;
 	gap: 4px 8px;
 }
-.cbp .raise-tag {
+.cbp .player-action {
 	padding: 2px 6px;
 	border-radius: 6px;
-	background: #3b3020;
-	color: #f3ce8d;
+	background: #22313e;
+	color: var(--ink);
 	font-size: 0.73rem;
 	white-space: nowrap;
 }

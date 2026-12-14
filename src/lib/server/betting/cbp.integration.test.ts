@@ -1056,7 +1056,7 @@ integration('only the owner can remove a player from the next-round lobby', asyn
 });
 
 integration(
-	'shows free calls as checks and keeps a single latest raiser for the hand',
+	'keeps each player’s latest action across betting stages and distinguishes checks from calls',
 	async () => {
 		const {
 			guildId,
@@ -1065,28 +1065,18 @@ integration(
 		for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 1_000n);
 		const game = await setupGame(a, [a, b, c]);
 		const key = { guildId, sessionId: game.sessionId };
+		const actions = async () =>
+			(await sessionView(key)).participants.map((player) => player.lastAction);
 		await game.start();
+		expect(await actions()).toEqual([null, null, null]);
 		await run(a, game.sessionId, { operation: 'act', turn: '1:0', action: 'CALL' });
-		expect((await sessionView(key)).participants[0]).toMatchObject({
-			checked: true,
-			lastRaiser: false
-		});
 		await run(b, game.sessionId, { operation: 'act', turn: '1:1', action: 'UP' });
-		expect((await sessionView(key)).participants).toMatchObject([
-			{ checked: false, lastRaiser: false },
-			{ checked: false, lastRaiser: true },
-			{ checked: false, lastRaiser: false }
-		]);
+		expect(await actions()).toEqual(['CHECK', 'UP', null]);
 		await run(c, game.sessionId, { operation: 'act', turn: '1:2', action: 'JUMP' });
 		await run(a, game.sessionId, { operation: 'act', turn: '1:3', action: 'CALL' });
-		expect((await sessionView(key)).participants).toMatchObject([
-			{ checked: false, lastRaiser: false },
-			{ checked: false, lastRaiser: false },
-			{ checked: false, lastRaiser: true }
-		]);
+		expect(await actions()).toEqual(['CALL', 'UP', 'JUMP']);
 		await run(b, game.sessionId, { operation: 'act', turn: '1:4', action: 'CALL' });
-		const nextStage = await sessionView(key);
-		expect(nextStage.round?.stage).toBe(2);
-		expect(nextStage.participants[2]).toMatchObject({ checked: false, lastRaiser: true });
+		expect((await sessionView(key)).round?.stage).toBe(2);
+		expect(await actions()).toEqual(['CALL', 'CALL', 'JUMP']);
 	}
 );
