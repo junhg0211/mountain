@@ -509,6 +509,22 @@ body:has(.cbp) {
 .cbp .round-panel {
 	background: radial-gradient(ellipse at 12% 35%, #29483d77, transparent 57%), var(--surface);
 }
+.cbp .round-overview {
+	display: grid;
+	gap: clamp(14px, 2vw, 22px);
+	padding: var(--padding);
+}
+.cbp .round-notice {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 4px 9px;
+	padding: 10px 12px;
+	font-size: 0.85rem;
+}
+.cbp .round-notice > [aria-hidden] {
+	color: var(--accent);
+}
 .cbp .my-turn {
 	border-color: #50786a;
 }
@@ -526,9 +542,9 @@ body:has(.cbp) {
 }
 .cbp .round-score {
 	display: grid;
-	grid-template-columns: minmax(120px, 0.78fr) minmax(0, 1.5fr);
+	grid-template-columns: minmax(95px, 0.72fr) minmax(0, 1.5fr);
 	gap: clamp(12px, 3vw, 32px);
-	padding: clamp(23px, 3.4vw, 41px) var(--padding);
+	padding-block: clamp(4px, 1vw, 10px);
 }
 .cbp .counter {
 	display: grid;
@@ -642,6 +658,30 @@ body:has(.cbp) {
 }
 .cbp .lobby-panel .body-flow {
 	padding: 0 var(--padding) var(--padding);
+}
+.cbp .lobby-roster {
+	display: grid;
+	gap: 6px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.cbp .lobby-roster li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 42px;
+	padding: 4px 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+.cbp .lobby-roster button {
+	flex: none;
+	min-height: 32px;
+	padding: 3px 8px;
+	font-size: 0.78rem;
 }
 .cbp .lobby-panel p {
 	overflow-wrap: anywhere;

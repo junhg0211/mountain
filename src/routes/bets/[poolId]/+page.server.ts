@@ -75,6 +75,12 @@ async function readMutation(form: FormData, actor: Actor, sessionId: string): Pr
 		case 'join':
 		case 'leave':
 			return { operation, sequence: formInteger(form, 'sequence') };
+		case 'remove-player':
+			return {
+				operation,
+				sequence: formInteger(form, 'sequence'),
+				targetUserId: formText(form, 'targetUserId')
+			};
 		case 'end':
 			return { operation, version };
 		case 'start':

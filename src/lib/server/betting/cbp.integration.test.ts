@@ -32,13 +32,17 @@ const integration = process.env.RUN_CBP_DB_TESTS === '1' ? test : test.skip;
 
 afterAll(closeDB);
 
-async function fixture() {
+async function fixture(discordIds = false) {
 	if (process.env.DB_NAME !== 'mountain_cbp_test' || process.env.DB_HOST !== '127.0.0.1')
 		throw new Error('CBP tests need the isolated loopback mountain_cbp_test database.');
 	const db = await getDB();
 	const id = crypto.randomUUID();
 	const guildId = `test-${id}`;
-	const playerIds = ['a', 'b', 'c'].map((name) => `${name}-${id}`);
+	const playerIds = ['a', 'b', 'c'].map((name, index) =>
+		discordIds
+			? String(800_000_000_000_000_000n + BigInt(`0x${id.slice(-12)}`) * 10n + BigInt(index))
+			: `${name}-${id}`
+	);
 	for (const userId of playerIds)
 		await db`INSERT INTO users (id, username) VALUES (${userId}, ${userId})`;
 	const actors = playerIds.map((userId) => ({ guildId, userId, canManage: false }));
@@ -351,6 +355,9 @@ integration(
 		});
 		const matched = await sessionView(key);
 		expect(matched.round?.allCalled).toBe(true);
+		expect(matched.round?.agreementEventId).toBe(
+			matched.events.find((event) => event.action === 'CALL')?.id
+		);
 		expect(publicDashboard(guildId, matched, 'ko').content).toContain('전원 콜');
 		expect(await readDailyWager(db, guildId, b.userId)).toBe(120n);
 		expect(await readWallet(db, guildId, b.userId)).toBe(110n);
@@ -1016,3 +1023,34 @@ integration(
 	},
 	20_000
 );
+
+integration('only the owner can remove a player from the next-round lobby', async () => {
+	const {
+		guildId,
+		actors: [a, b, c]
+	} = await fixture(true);
+	for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 1_000n);
+	const game = await setupGame(a, [a, b, c]);
+	const key = { guildId, sessionId: game.sessionId };
+	await game.start();
+	const removal = { operation: 'remove-player', sequence: 1, targetUserId: c.userId } as const;
+	await expect(run(a, game.sessionId, removal)).rejects.toThrow('state');
+	await run(a, game.sessionId, { operation: 'cancel', turn: '1:0' });
+	await expect(run({ ...b, canManage: true }, game.sessionId, removal)).rejects.toThrow(
+		'permission'
+	);
+	await run(a, game.sessionId, removal);
+	const waiting = await sessionView(key);
+	expect(waiting.lobby.map((member) => member.userId)).toEqual([a.userId, b.userId]);
+	expect(waiting.participants).toHaveLength(3);
+	await run(a, game.sessionId, {
+		operation: 'start',
+		version: waiting.version,
+		eligibleUserIds: [a.userId, b.userId, c.userId]
+	});
+	expect((await sessionView(key)).participants.map((member) => member.userId)).toEqual([
+		a.userId,
+		b.userId
+	]);
+	expect(await readWallet(await getDB(), guildId, c.userId)).toBe(1_000n);
+});

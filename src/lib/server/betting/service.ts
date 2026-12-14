@@ -58,6 +58,7 @@ export interface Actor {
 
 export type Mutation =
 	| { operation: 'join' | 'leave'; sequence: number }
+	| { operation: 'remove-player'; sequence: number; targetUserId: string }
 	| { operation: 'start'; version: number; eligibleUserIds: readonly string[] }
 	| { operation: 'act'; turn: string; action: BettingAction; webReservation?: boolean }
 	| ({ operation: 'reserve'; sequence: number; stage: number } & (Reservation | { action: null }))
@@ -204,9 +205,15 @@ async function runMutation(
 
 		switch (input.operation) {
 			case 'join':
-			case 'leave': {
+			case 'leave':
+			case 'remove-player': {
 				if (sequence !== input.sequence) throw new CbpError('stale');
 				if (active) throw new CbpError('state');
+				if (input.operation === 'remove-player') {
+					if (!owner) throw new CbpError('permission');
+					if (!/^\d{17,20}$/.test(input.targetUserId) || input.targetUserId === userId)
+						throw new CbpError('invalid');
+				}
 				if (input.operation === 'join') {
 					const lobby = await readLobby(tx, key);
 					if (lobby.length >= MAX_PLAYERS && !lobby.some((row: Row) => row.user_id === userId))
@@ -215,8 +222,9 @@ async function runMutation(
 						INSERT IGNORE INTO cbp_lobby (guild_id, session_id, user_id) VALUES (${guildId}, ${sessionId}, ${userId})
 					`;
 				} else {
+					const target = input.operation === 'remove-player' ? input.targetUserId : userId;
 					await tx`
-						DELETE FROM cbp_lobby WHERE guild_id=${guildId} AND session_id=${sessionId} AND user_id=${userId}
+						DELETE FROM cbp_lobby WHERE guild_id=${guildId} AND session_id=${sessionId} AND user_id=${target}
 					`;
 				}
 				break;

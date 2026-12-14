@@ -226,29 +226,35 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			createdAt: new Date(row.created_at as Date | string).toISOString()
 		}));
 		const stage = dbRound ? await readBettingStage(tx, roundKey) : 1;
-		const latest = events[0]?.action;
-		const previous = events[1]?.action;
-		const beforePrevious = events[2]?.action;
-		let stageEndingAction: string | undefined;
-		if (dbRound?.status === 'BETTING' && latest === BETTING_STAGE_START) {
-			stageEndingAction = previous;
+		const [latest, previous, beforePrevious] = events;
+		let stageEndingEvent: (typeof events)[number] | undefined;
+		if (dbRound?.status === 'BETTING' && latest?.action === BETTING_STAGE_START) {
+			stageEndingEvent = previous;
 		} else if (dbRound?.status === 'BETTING_CLOSED') {
-			stageEndingAction =
-				latest === 'FINISH' && previous === BETTING_STAGE_START ? beforePrevious : latest;
-		} else if (dbRound?.status === 'SETTLED' && latest === 'SETTLE') {
-			stageEndingAction = previous === 'FEE' ? beforePrevious : previous;
+			stageEndingEvent =
+				latest?.action === 'FINISH' && previous?.action === BETTING_STAGE_START
+					? beforePrevious
+					: latest;
+		} else if (dbRound?.status === 'SETTLED' && latest?.action === 'SETTLE') {
+			stageEndingEvent = previous?.action === 'FEE' ? beforePrevious : previous;
 		}
-		const endedByFold = stageEndingAction === 'FOLD' || stageEndingAction === 'TIMEOUT_FOLD';
+		const endedByFold =
+			stageEndingEvent?.action === 'FOLD' || stageEndingEvent?.action === 'TIMEOUT_FOLD';
+		const agreementEvent =
+			dbRound &&
+			dbRound.status !== 'SETTLED' &&
+			stageEndingEvent?.action === 'CALL' &&
+			participants.every(
+				(player) => player.folded || player.acceptedCounter === Number(dbRound.counter)
+			)
+				? stageEndingEvent
+				: null;
 		const round = dbRound
 			? {
 					sequence,
 					stage,
-					allCalled:
-						dbRound.status !== 'SETTLED' &&
-						stageEndingAction === 'CALL' &&
-						participants.every(
-							(player) => player.folded || player.acceptedCounter === Number(dbRound.counter)
-						),
+					allCalled: agreementEvent !== null,
+					agreementEventId: agreementEvent?.id ?? null,
 					endedByFold,
 					finishReserved: dbRound.status === 'BETTING' && Boolean(dbRound.finish_reserved_by),
 					canReopen:

@@ -173,7 +173,7 @@
 				{#if !view.ended}
 					<TurnSound
 						scope={JSON.stringify([data.guildId, view.userId, view.id])}
-						userId={view.userId}
+						agreementEventId={round?.agreementEventId ?? null}
 						events={view.events}
 						turn={isMyTurn && round && remainingSeconds !== 0 ? `${view.id}:${round.token}` : null}
 					/>
@@ -194,14 +194,29 @@
 						<span class="status-tag" data-status="WAITING">참가 대기</span>
 					</header>
 					<div class="body-flow">
-						<div class="section-heading">
-							<p class="muted">
-								{view.lobby.length
-									? view.lobby.map((member) => member.name).join(' · ')
-									: '아직 참가자가 없습니다.'}
-							</p>
-							<span class="subtle-count">{view.lobby.length}명</span>
-						</div>
+						{#if view.lobby.length}
+							<form method="POST" action={moveUrl} use:enhance={submit}>
+								{@render fields('remove-player')}
+								<ul class="lobby-roster" aria-label="다음 판 참가자">
+									{#each view.lobby as member (member.userId)}
+										<li>
+											<span>{member.name}</span>
+											{#if owner && member.userId !== view.userId}
+												<button
+													type="submit"
+													name="targetUserId"
+													value={member.userId}
+													aria-label={`${member.name} 님을 다음 판에서 내보내기`}
+													disabled={pending}>내보내기</button
+												>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							</form>
+						{:else}
+							<p class="muted">아직 참가자가 없습니다.</p>
+						{/if}
 						{#if view.sequence > 0}
 							<p class="muted">직전 판 참가자는 다음 판에 자동 등록됩니다.</p>
 						{/if}
@@ -249,49 +264,58 @@
 
 			{#if round}
 				<section class="panel round-panel" class:my-turn={isMyTurn}>
-					<header class="section-heading panel-heading">
-						<div class="round-title">
-							<h2>{round.sequence}번째 판 · 베팅 {round.stage}단계</h2>
-							<span class="status-tag" data-status={round.status}>{statusLabel(round.status)}</span>
-						</div>
-						{#if isMyTurn}
-							<strong class="turn-note"
-								>내 차례{#if remainingSeconds !== null}
-									· {remainingSeconds}초{/if}</strong
-							>
-						{:else if turnName}
-							<span class="turn-note"
-								>현재 차례 <strong>{turnName}</strong>{#if remainingSeconds !== null}
-									· {remainingSeconds}초{/if}</span
-							>
+					<div class="round-overview">
+						<header class="section-heading">
+							<div class="round-title">
+								<h2>{round.sequence}번째 판 · 베팅 {round.stage}단계</h2>
+								<span class="status-tag" data-status={round.status}
+									>{statusLabel(round.status)}</span
+								>
+							</div>
+							{#if isMyTurn}
+								<strong class="turn-note"
+									>내 차례{#if remainingSeconds !== null}
+										· {remainingSeconds}초{/if}</strong
+								>
+							{:else if turnName}
+								<span class="turn-note"
+									>현재 차례 <strong>{turnName}</strong>{#if remainingSeconds !== null}
+										· {remainingSeconds}초{/if}</span
+								>
+							{/if}
+						</header>
+						{#if round.allCalled}
+							<p class="notice round-notice" role="status">
+								<span aria-hidden="true">✓</span>
+								<strong>전원 콜</strong>
+								<span>남은 플레이어가 현재 베팅액을 맞췄습니다.</span>
+							</p>
+						{:else if round.endedByFold}
+							<p class="notice round-notice" role="status">
+								<span aria-hidden="true">✓</span>
+								<strong>기권으로 베팅 단계 종료</strong>
+							</p>
 						{/if}
-					</header>
-					{#if round.allCalled}
-						<p class="notice" role="status">
-							✓ 전원 콜 · 남은 플레이어가 현재 베팅액을 맞췄습니다.
-						</p>
-					{:else if round.endedByFold}
-						<p class="notice" role="status">✓ 기권으로 베팅 단계 종료</p>
-					{/if}
-					<div class="round-score">
-						<div class="counter">
-							<span>현재 카운터</span>
-							<strong>{round.counter}</strong>
+						<div class="round-score">
+							<div class="counter">
+								<span>현재 카운터</span>
+								<strong>{round.counter}</strong>
+							</div>
+							<dl class="round-metrics">
+								<div class="target-metric">
+									<dt>목표 베팅액</dt>
+									<dd><FluerAmount value={round.target} /></dd>
+								</div>
+								<div>
+									<dt>전체 판돈</dt>
+									<dd><FluerAmount value={round.grossPot} /></dd>
+								</div>
+								<div>
+									<dt>최대 베팅액</dt>
+									<dd><FluerAmount value={round.maximum} /></dd>
+								</div>
+							</dl>
 						</div>
-						<dl class="round-metrics">
-							<div class="target-metric">
-								<dt>목표 베팅액</dt>
-								<dd><FluerAmount value={round.target} /></dd>
-							</div>
-							<div>
-								<dt>전체 판돈</dt>
-								<dd><FluerAmount value={round.grossPot} /></dd>
-							</div>
-							<div>
-								<dt>최대 베팅액</dt>
-								<dd><FluerAmount value={round.maximum} /></dd>
-							</div>
-						</dl>
 					</div>
 					<dl class="compact-metrics round-rules">
 						<div>

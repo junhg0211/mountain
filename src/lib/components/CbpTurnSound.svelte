@@ -1,13 +1,18 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 
-	type BettingEvent = { id: string; userId: string; action: string };
+	type BettingEvent = { id: string; action: string };
 	let {
 		scope,
-		userId,
+		agreementEventId,
 		events,
 		turn
-	}: { scope: string; userId?: string; events: BettingEvent[]; turn: string | null } = $props();
+	}: {
+		scope: string;
+		agreementEventId: string | null;
+		events: BettingEvent[];
+		turn: string | null;
+	} = $props();
 
 	// MIDI notes in C major, with A4 tuned to 440 Hz.
 	const pitch = { lowC: 48, c: 60, d: 62, e: 64, f: 65, g: 67, highC: 72 };
@@ -21,6 +26,7 @@
 		['ALL_IN', [pitch.g, pitch.c, pitch.d, pitch.g]]
 	]);
 	const turnSound = [pitch.c, pitch.f, pitch.g];
+	const agreementSound = [pitch.g, pitch.g, pitch.g];
 	const preferenceKey = 'mountain:betting-turn-sound';
 	let enabled = $state(true);
 	let unavailable = $state(false);
@@ -86,9 +92,10 @@
 		} else if (newestId > lastEventId) {
 			if (enabled && context?.state === 'running') {
 				for (const event of [...events].reverse()) {
-					if (event.userId === userId || BigInt(event.id) <= lastEventId) continue;
+					if (BigInt(event.id) <= lastEventId) continue;
 					const notes = actionSounds.get(event.action);
 					if (notes) play(context, notes, event.action === 'ALL_IN' ? 0.32 : undefined);
+					if (event.id === agreementEventId) play(context, agreementSound, 0.32);
 				}
 			}
 			lastEventId = newestId;
