@@ -809,6 +809,24 @@ body:has(.cbp) {
 	font-size: 0.82rem;
 	gap: 7px 12px;
 }
+.cbp .game-roster :is(ul, p) {
+	margin: 0;
+	padding: 12px var(--padding) var(--padding);
+}
+.cbp .game-roster ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	list-style: none;
+}
+.cbp .game-roster li {
+	min-width: 0;
+	padding: 4px 10px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+
 .cbp .queue-empty {
 	padding: 0 var(--padding) 14px;
 	font-size: 0.86rem;

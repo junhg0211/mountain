@@ -110,7 +110,7 @@ export async function listPastSessions(guildId: string, page: number) {
 	const db = await getDB();
 	const offset = (page - 1) * PAST_SESSION_PAGE_SIZE;
 	const rows = (await db`
-		SELECT s.id, s.title, s.owner_id, s.round_sequence, s.ended_at, u.username AS owner_name
+		SELECT s.id, s.title, s.owner_id, s.round_sequence, UNIX_TIMESTAMP(s.ended_at) AS ended_epoch, u.username AS owner_name
 		FROM cbp_sessions s JOIN users u ON u.id=s.owner_id
 		WHERE s.guild_id=${guildId} AND s.ended_at IS NOT NULL AND s.round_sequence > 0
 		ORDER BY s.ended_at DESC, s.id DESC
@@ -129,7 +129,7 @@ export async function listPastSessions(guildId: string, page: number) {
 			title: String(row.title),
 			ownerName: names.get(String(row.owner_id)) ?? String(row.owner_name),
 			roundCount: Number(row.round_sequence),
-			endedAt: new Date(row.ended_at as Date | string).toISOString()
+			endedAt: new Date(Number(row.ended_epoch) * 1000).toISOString()
 		}))
 	};
 }
@@ -205,10 +205,22 @@ export async function sessionView(key: SessionKey, userId?: string) {
 				payout: dbRound?.status === 'SETTLED' && row.payout !== null ? String(row.payout) : null
 			})
 		);
+		const gameParticipants =
+			sequence > 1
+				? (
+						(await tx`
+						SELECT p.user_id, u.username
+						FROM cbp_participants p JOIN users u ON u.id=p.user_id
+						WHERE p.guild_id=${guildId} AND p.session_id=${sessionId}
+						GROUP BY p.user_id, u.username
+						ORDER BY MIN(p.sequence), p.user_id
+					`) as Row[]
+					).map((row) => ({ userId: String(row.user_id), name: String(row.username) }))
+				: participants.map(({ userId, name }) => ({ userId, name }));
 		const actionRows = dbRound
 			? await tx`
 			SELECT CAST(a.id AS CHAR) AS id, a.user_id, u.username, a.action, a.counter_before, a.counter_after,
-				CAST(a.additional_amount AS CHAR) AS amount, a.created_at
+				CAST(a.additional_amount AS CHAR) AS amount, UNIX_TIMESTAMP(a.created_at) AS created_epoch
 			FROM cbp_actions a LEFT JOIN users u ON u.id=a.user_id
 			WHERE a.guild_id=${guildId} AND a.session_id=${sessionId} AND a.sequence=${sequence}
 			ORDER BY a.id DESC LIMIT 20
@@ -222,7 +234,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			before: Number(row.counter_before),
 			after: Number(row.counter_after),
 			amount: String(row.amount),
-			createdAt: new Date(row.created_at as Date | string).toISOString()
+			createdAt: new Date(Number(row.created_epoch) * 1000).toISOString()
 		}));
 		const lastActions = dbRound
 			? await tx`
@@ -357,6 +369,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 					balance: participantBalances.get(player.userId) ?? null
 				})
 			),
+			gameParticipants,
 			lobby,
 			queue,
 			events,
@@ -395,7 +408,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 	const names = getGuildDisplayNames(guildId, [
 		view.ownerId,
 		...view.lobby.map((member) => member.userId),
-		...view.participants.map((member) => member.userId),
+		...view.gameParticipants.map((member) => member.userId),
 		...view.events.map((event) => event.userId),
 		...view.pastRounds.flatMap((round) => round.payouts.map((payout) => payout.userId))
 	]);
@@ -403,6 +416,10 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		...view,
 		ownerName: names.get(view.ownerId) ?? view.ownerName,
 		lobby: view.lobby.map((member) => ({
+			...member,
+			name: names.get(member.userId) ?? member.name
+		})),
+		gameParticipants: view.gameParticipants.map((member) => ({
 			...member,
 			name: names.get(member.userId) ?? member.name
 		})),

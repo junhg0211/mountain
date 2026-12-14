@@ -471,9 +471,13 @@ integration(
 		expect(await listSessions(guildId)).toHaveLength(0);
 		const emptyGame = await createSession(a, 'Unplayed', crypto.randomUUID());
 		await run(a, emptyGame, { operation: 'end', version: 0 });
+		const endedAt = '2026-12-01T15:30:00.000Z';
+		const endedEpoch = Date.parse(endedAt) / 1000;
+		await db`UPDATE cbp_sessions SET ended_at=FROM_UNIXTIME(${endedEpoch})
+			WHERE guild_id=${guildId} AND id=${sessionId}`;
 		expect(await listPastSessions(guildId, 1)).toMatchObject({
 			hasNext: false,
-			games: [{ id: sessionId, roundCount: 1 }]
+			games: [{ id: sessionId, roundCount: 1, endedAt }]
 		});
 		expect((await listPastSessions(guildId, 2)).games).toEqual([]);
 		await expect(run(a, sessionId, { operation: 'join', sequence: 1 })).rejects.toThrow('state');
@@ -514,6 +518,7 @@ integration(
 			});
 
 		await optIn(0, [a, b]);
+		expect((await view()).gameParticipants).toEqual([]);
 		expect((await view()).upcoming).toBeNull();
 		await expect(move(a, await startInput([a, b]))).rejects.toThrow('lobby');
 		await queue('100', '3', 2);
@@ -548,6 +553,11 @@ integration(
 			turnUserId: c.userId
 		});
 		expect(current.participants.map((player) => player.userId)).toEqual([a.userId, c.userId]);
+		expect(current.gameParticipants.map((player) => player.userId)).toEqual([
+			a.userId,
+			b.userId,
+			c.userId
+		]);
 		expect(current.queue).toHaveLength(0);
 		expect(current.upcoming).toEqual({
 			sequence: 3,

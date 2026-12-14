@@ -771,6 +771,21 @@
 					</details>
 				{/if}
 			</section>
+			<section class="panel game-roster">
+				<header class="section-heading panel-heading">
+					<h2>게임 참가자</h2>
+					<span class="subtle-count">{view.gameParticipants.length}명</span>
+				</header>
+				{#if view.gameParticipants.length}
+					<ul>
+						{#each view.gameParticipants as member (member.userId)}
+							<li>{member.name}</li>
+						{/each}
+					</ul>
+				{:else}
+					<p class="muted">아직 판에 참가한 사람이 없습니다.</p>
+				{/if}
+			</section>
 		</aside>
 	</div>
 </main>

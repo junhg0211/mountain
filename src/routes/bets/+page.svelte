@@ -13,8 +13,9 @@
 	let pending = $state(false);
 	let selectedRecipient = $state<GuildMemberChoice | null>(null);
 	let transferReset = $state(0);
-	const endedDate = new Intl.DateTimeFormat('ko-KR', {
+	const endedTime = new Intl.DateTimeFormat('ko-KR', {
 		dateStyle: 'medium',
+		timeStyle: 'short',
 		timeZone: 'Asia/Seoul'
 	});
 	let actionUrl = $derived((action: string) => `?/${action}&guild=${data.guildId}`);
@@ -265,7 +266,7 @@
 								<div class="section-heading">
 									<span class="status-tag">종료</span>
 									<time class="muted" datetime={game.endedAt}
-										>{endedDate.format(new Date(game.endedAt))}</time
+										>{endedTime.format(new Date(game.endedAt))} KST</time
 									>
 								</div>
 								<div class="compact-flow">
