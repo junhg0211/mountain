@@ -1054,3 +1054,39 @@ integration('only the owner can remove a player from the next-round lobby', asyn
 	]);
 	expect(await readWallet(await getDB(), guildId, c.userId)).toBe(1_000n);
 });
+
+integration(
+	'shows free calls as checks and keeps a single latest raiser for the hand',
+	async () => {
+		const {
+			guildId,
+			actors: [a, b, c]
+		} = await fixture();
+		for (const player of [a, b, c]) await adjustFluer(guildId, player.userId, a.userId, 1_000n);
+		const game = await setupGame(a, [a, b, c]);
+		const key = { guildId, sessionId: game.sessionId };
+		await game.start();
+		await run(a, game.sessionId, { operation: 'act', turn: '1:0', action: 'CALL' });
+		expect((await sessionView(key)).participants[0]).toMatchObject({
+			checked: true,
+			lastRaiser: false
+		});
+		await run(b, game.sessionId, { operation: 'act', turn: '1:1', action: 'UP' });
+		expect((await sessionView(key)).participants).toMatchObject([
+			{ checked: false, lastRaiser: false },
+			{ checked: false, lastRaiser: true },
+			{ checked: false, lastRaiser: false }
+		]);
+		await run(c, game.sessionId, { operation: 'act', turn: '1:2', action: 'JUMP' });
+		await run(a, game.sessionId, { operation: 'act', turn: '1:3', action: 'CALL' });
+		expect((await sessionView(key)).participants).toMatchObject([
+			{ checked: false, lastRaiser: false },
+			{ checked: false, lastRaiser: false },
+			{ checked: false, lastRaiser: true }
+		]);
+		await run(b, game.sessionId, { operation: 'act', turn: '1:4', action: 'CALL' });
+		const nextStage = await sessionView(key);
+		expect(nextStage.round?.stage).toBe(2);
+		expect(nextStage.participants[2]).toMatchObject({ checked: false, lastRaiser: true });
+	}
+);

@@ -225,6 +225,30 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			amount: String(row.amount),
 			createdAt: new Date(row.created_at as Date | string).toISOString()
 		}));
+		const checkedPlayers = new Set<string>();
+		if (participants.some((player) => player.lastAction === 'CALL' && !player.pending)) {
+			const checks = await tx`
+				SELECT p.user_id FROM cbp_participants p
+				WHERE p.guild_id=${guildId} AND p.session_id=${sessionId} AND p.sequence=${sequence}
+					AND p.last_action='CALL' AND p.pending_action=FALSE AND (
+						SELECT a.additional_amount FROM cbp_actions a
+						WHERE a.guild_id=p.guild_id AND a.session_id=p.session_id AND a.sequence=p.sequence
+							AND a.user_id=p.user_id AND a.action='CALL'
+						ORDER BY a.id DESC LIMIT 1
+					)=0
+			`;
+			for (const check of checks) checkedPlayers.add(String(check.user_id));
+		}
+		const [lastRaise] =
+			Number(dbRound?.counter) > 0
+				? await tx`
+				SELECT user_id FROM cbp_actions
+				WHERE guild_id=${guildId} AND session_id=${sessionId} AND sequence=${sequence}
+					AND action IN ('UP', 'JUMP') AND counter_after>counter_before
+				ORDER BY id DESC LIMIT 1
+			`
+				: [];
+		const lastRaiserId = lastRaise ? String(lastRaise.user_id) : null;
 		const stage = dbRound ? await readBettingStage(tx, roundKey) : 1;
 		const [latest, previous, beforePrevious] = events;
 		let stageEndingEvent: (typeof events)[number] | undefined;
@@ -336,6 +360,8 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			participants: participants.map(
 				({ reservedAction: _, reservationCeiling: __, ...player }) => ({
 					...player,
+					checked: checkedPlayers.has(player.userId),
+					lastRaiser: player.userId === lastRaiserId,
 					balance: participantBalances.get(player.userId) ?? null
 				})
 			),

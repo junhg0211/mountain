@@ -450,15 +450,24 @@
 										class:folded-player={player.folded}
 									>
 										<th scope="row">{player.name}</th>
-										<td
-											>{player.folded
-												? '기권'
-												: player.allIn
-													? '올인'
-													: player.userId === round.turnUserId
-														? '행동 차례'
-														: '참가'}</td
-										>
+										<td>
+											<div class="player-status">
+												<span
+													>{player.folded
+														? '기권'
+														: player.allIn
+															? '올인'
+															: player.userId === round.turnUserId
+																? '행동 차례'
+																: player.checked
+																	? '체크'
+																	: '참가'}</span
+												>
+												{#if player.lastRaiser}
+													<span class="raise-tag">마지막 인상</span>
+												{/if}
+											</div>
+										</td>
 										<td class="align-end">{player.acceptedCounter}</td>
 										<td class="align-end"><FluerAmount value={player.committed} /></td>
 										{#if showBalances}
@@ -565,7 +574,9 @@
 													? '시간 초과 기권'
 													: event.action === 'REOPEN'
 														? '마무리 취소'
-														: event.action}</td
+														: event.action === 'CALL' && event.amount === '0'
+															? '체크'
+															: event.action}</td
 										>
 										<td class="align-end">{event.before} → {event.after}</td>
 										<td class="align-end"><FluerAmount value={event.amount} /></td>
