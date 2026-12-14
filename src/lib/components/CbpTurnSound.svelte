@@ -23,7 +23,8 @@
 		['CALL', [pitch.c, pitch.e]],
 		['UP', [pitch.c, pitch.g]],
 		['JUMP', [pitch.c, pitch.highC]],
-		['ALL_IN', [pitch.g, pitch.c, pitch.d, pitch.g]]
+		['ALL_IN', [pitch.g, pitch.c, pitch.d, pitch.g]],
+		['SETTLE', [pitch.g, pitch.c, pitch.d, pitch.e]]
 	]);
 	const turnSound = [pitch.c, pitch.f, pitch.g];
 	const agreementSound = [pitch.g, pitch.g, pitch.g];
@@ -94,7 +95,8 @@
 				for (const event of [...events].reverse()) {
 					if (BigInt(event.id) <= lastEventId) continue;
 					const notes = actionSounds.get(event.action);
-					if (notes) play(context, notes, event.action === 'ALL_IN' ? 0.32 : undefined);
+					const sustain = event.action === 'ALL_IN' || event.action === 'SETTLE';
+					if (notes) play(context, notes, sustain ? 0.32 : undefined);
 					if (event.id === agreementEventId) play(context, agreementSound, 0.32);
 				}
 			}
