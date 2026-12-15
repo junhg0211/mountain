@@ -8,6 +8,7 @@
 		marks = '',
 		preview = false,
 		selected = -1,
+		selectedSlots,
 		toggleMark = ''
 	}: {
 		d: Design;
@@ -17,6 +18,7 @@
 		marks?: string;
 		preview?: boolean;
 		selected?: number;
+		selectedSlots?: number[];
 		toggleMark?: 'W' | 'R' | '';
 	} = $props();
 	let renderedWidth = $state(0);
@@ -38,7 +40,10 @@
 		<image href={d.image} width={d.width} height={d.height} preserveAspectRatio="xMidYMid meet" />
 		{#each d.areas as a, index}
 			{@const i = areaSlot(d.slots, a)}
-			{@const off = preview ? Boolean(toggleMark && i < 0) : i < 0 || disabled[i]}
+			{@const off = preview
+				? Boolean((toggleMark || selectedSlots) && i < 0)
+				: i < 0 || disabled[i]}
+			{@const bulkSelected = selectedSlots?.includes(i) ?? false}
 			{@const label = preview
 				? !toggleMark && selected === index
 					? String(index + 1)
@@ -54,7 +59,13 @@
 				role="button"
 				tabindex={off ? -1 : 0}
 				aria-disabled={off}
-				aria-pressed={toggleMark && !off ? marks[i] === toggleMark : undefined}
+				aria-pressed={off
+					? undefined
+					: selectedSlots
+						? bulkSelected
+						: toggleMark
+							? marks[i] === toggleMark
+							: undefined}
 				aria-label={preview
 					? areaName + (toggleMark && i >= 0 ? ` · ${verdict}` : '')
 					: (d.slots[i]?.name ?? '') + ' ' + (labels[i] ?? '')}
@@ -68,6 +79,7 @@
 				data-mark={marks[i]}
 				class:selected={preview && selected === index}
 				class:linked={preview && i >= 0}
+				class:bulk-selected={preview && bulkSelected}
 			>
 				<title
 					>{preview
@@ -146,6 +158,14 @@
 	}
 	.preview g.selected path {
 		stroke: var(--accent);
+		stroke-width: 2px;
+	}
+	.preview g.bulk-selected {
+		fill: #c496ff;
+		fill-opacity: 0.65;
+	}
+	.preview g.bulk-selected path {
+		stroke: #e5caff;
 		stroke-width: 2px;
 	}
 	.preview g[data-mark='W'] {

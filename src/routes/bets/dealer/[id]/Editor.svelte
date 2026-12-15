@@ -54,7 +54,8 @@
 	let bulkNote = $state('');
 	let keepExampleSlots = $state(Boolean(untrack(() => source)));
 	let selected = $state(0);
-	let mode = $state<'slot' | 'result'>('slot');
+	let mode = $state<'slot' | 'result' | 'bulk'>('slot');
+	let editingBulk = $derived(mode === 'bulk' && d.areas.length > 0);
 	let outcome = $state(0);
 	let toggleMark = $state<'W' | 'R'>('W');
 	let editingResult = $derived(mode === 'result' && !d.manual && d.outcomes.length > 0);
@@ -65,6 +66,15 @@
 	let remaining = $derived(d.areas.filter((a) => a.slot === null).length);
 	let linked = $derived(d.areas[selected]?.slot ?? -1);
 	function chooseArea(index: number) {
+		if (editingBulk) {
+			const slot = areaSlot(d.slots, d.areas[index]);
+			if (slot < 0) return;
+			bulkSlots = bulkSlots.includes(slot)
+				? bulkSlots.filter((i) => i !== slot)
+				: [...bulkSlots, slot];
+			bulkNote = '';
+			return;
+		}
 		if (!editingResult) {
 			selected = index;
 			return;
@@ -241,17 +251,24 @@
 				}}>보드 제거</button
 			>
 		</div>
-		{#if d.areas.length && !d.manual}
+		{#if d.areas.length}
 			<div class="form-inline" role="group" aria-label="보드 편집 모드">
 				<button
-					aria-pressed={!editingResult}
-					class:button-primary={!editingResult}
+					aria-pressed={mode === 'slot'}
+					class:button-primary={mode === 'slot'}
 					onclick={() => (mode = 'slot')}>베팅 칸 편집</button
 				>
+				{#if !d.manual}
+					<button
+						aria-pressed={editingResult}
+						class:button-primary={editingResult}
+						onclick={() => (mode = 'result')}>결과별 판정 편집</button
+					>
+				{/if}
 				<button
-					aria-pressed={editingResult}
-					class:button-primary={editingResult}
-					onclick={() => (mode = 'result')}>결과별 판정 편집</button
+					aria-pressed={editingBulk}
+					class:button-primary={editingBulk}
+					onclick={() => (mode = 'bulk')}>배수 일괄 적용</button
 				>
 			</div>
 		{/if}
@@ -289,12 +306,16 @@
 				{d}
 				preview
 				click={chooseArea}
-				selected={editingResult ? -1 : selected}
+				selected={editingResult || editingBulk ? -1 : selected}
+				selectedSlots={editingBulk ? bulkSlots : undefined}
 				{marks}
 				toggleMark={editingResult ? toggleMark : ''}
 			/>
 		{/if}
-		{#if d.areas.length && !editingResult}
+		{#if editingBulk}
+			{@render bulkControls(true)}
+		{/if}
+		{#if d.areas.length && !editingResult && !editingBulk}
 			<p class="muted">
 				미리보기에서 도형을 선택하고 베팅 칸을 연결하세요. 미연결 영역 {remaining}개
 			</p>
@@ -345,42 +366,9 @@
 {#if msg}<p role="alert">{msg}</p>{/if}
 <section class="panel body-flow editor">
 	<h2>베팅 칸</h2>
-	<details>
-		<summary>배수 일괄 적용</summary>
-		<div class="body-flow bulk-editor">
-			<div class="form-inline">
-				<button type="button" onclick={() => (bulkSlots = d.slots.map((_, i) => i))}
-					>전체 선택</button
-				>
-				<button type="button" onclick={() => (bulkSlots = [])}>선택 해제</button>
-				<span class="muted">{bulkSlots.length}개 선택</span>
-			</div>
-			<div class="bulk-grid" role="group" aria-label="배수를 변경할 베팅 칸">
-				{#each d.slots as slot, index}
-					<label class="bulk-option">
-						<input type="checkbox" bind:group={bulkSlots} value={index} />
-						<span>{index + 1}번 · {slot.name || '이름 없음'}<small>×{slot.odds}</small></span>
-					</label>
-				{/each}
-			</div>
-			<div class="form-inline">
-				<label
-					>원금 포함 배수<input
-						bind:value={bulkOdds}
-						inputmode="decimal"
-						placeholder="예: 2.50"
-					/></label
-				>
-				<button
-					type="button"
-					class="button-primary"
-					disabled={!bulkSlots.length || !DEALER_ODDS_PATTERN.test(bulkOdds.trim())}
-					onclick={applyBulkOdds}>선택한 칸에 적용</button
-				>
-			</div>
-			{#if bulkNote}<p role="status">{bulkNote}</p>{/if}
-		</div>
-	</details>
+	{#if !d.areas.length}
+		<details><summary>배수 일괄 적용</summary>{@render bulkControls(false)}</details>
+	{/if}
 	{#each d.slots as s, i}
 		<div class="slot-editor body-flow">
 			<div class="form-inline">
@@ -432,6 +420,53 @@
 	>
 	<button class="button-primary" disabled={!ok || busy}>예치하고 개설</button>
 </form>
+
+{#snippet bulkControls(onBoard: boolean)}
+	<div class="body-flow bulk-editor">
+		<div class="form-inline">
+			<button
+				type="button"
+				onclick={() =>
+					(bulkSlots = onBoard
+						? [
+								...new Set(
+									d.areas.map((area) => areaSlot(d.slots, area)).filter((slot) => slot >= 0)
+								)
+							]
+						: d.slots.map((_, i) => i))}>전체 선택</button
+			>
+			<button type="button" onclick={() => (bulkSlots = [])}>선택 해제</button>
+			<span class="muted">{bulkSlots.length}개 선택</span>
+		</div>
+		{#if onBoard}<p class="muted">
+				보드에서 칸을 눌러 선택하세요. 보라색은 선택된 칸입니다.
+			</p>{:else}
+			<div class="bulk-grid" role="group" aria-label="배수를 변경할 베팅 칸">
+				{#each d.slots as slot, index}
+					<label class="bulk-option">
+						<input type="checkbox" bind:group={bulkSlots} value={index} />
+						<span>{index + 1}번 · {slot.name || '이름 없음'}<small>×{slot.odds}</small></span>
+					</label>
+				{/each}
+			</div>{/if}
+		<div class="form-inline">
+			<label
+				>원금 포함 배수<input
+					bind:value={bulkOdds}
+					inputmode="decimal"
+					placeholder="예: 2.50"
+				/></label
+			>
+			<button
+				type="button"
+				class="button-primary"
+				disabled={!bulkSlots.length || !DEALER_ODDS_PATTERN.test(bulkOdds.trim())}
+				onclick={applyBulkOdds}>선택한 칸에 적용</button
+			>
+		</div>
+		{#if bulkNote}<p role="status">{bulkNote}</p>{/if}
+	</div>
+{/snippet}
 
 <style>
 	.bulk-editor {
