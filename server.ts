@@ -8,6 +8,8 @@ import { getDB } from './src/lib/server/db.ts';
 import { captureWorldEditSnapshot, getWorldPosition, getWorldProp, restoreWorldEditSnapshot, setWorldPosition, type WorldEditSnapshot } from './src/lib/server/db/world.ts';
 import {
 	addGuildMemberRole,
+	discordMemberProfile,
+	getGuildProfiles,
 	getGuildMember,
 	removeGuildMemberRole
 } from './src/lib/server/discord/users.ts';
@@ -50,6 +52,7 @@ interface BasecampPresence {
 	id: string;
 	userId: string;
 	username: string;
+	handle: string;
 	avatarUrl: string | null;
 	x: number;
 	y: number;
@@ -122,9 +125,10 @@ async function attachBasecampSocket(
 		websocket.close(1008, 'Guild membership required');
 		return;
 	}
-	const [initialState, savedPosition] = await Promise.all([
+	const [initialState, savedPosition, profiles] = await Promise.all([
 		getBasecampState(guildId),
-		getWorldPosition(guildId, userId)
+		getWorldPosition(guildId, userId),
+		getGuildProfiles(guildId, [userId])
 	]);
 	for (const door of initialState.doors) {
 		if (door.isOpen && !basecampDoorCloseTimers.has(basecampDoorTimerKey(guildId, door.id)))
@@ -133,10 +137,7 @@ async function attachBasecampSocket(
 	const presence: BasecampPresence = {
 		id: crypto.randomUUID(),
 		userId,
-		username: member.nick || member.user.global_name || member.user.username,
-		avatarUrl: member.user.avatar
-			? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.webp?size=80`
-			: null,
+		...(profiles.get(userId) ?? discordMemberProfile(guildId, member)),
 		x: savedPosition?.x ?? initialState.settings.spawnX,
 		y: savedPosition?.y ?? initialState.settings.spawnY,
 		seatedPropId: null
@@ -279,7 +280,7 @@ async function attachBasecampSocket(
 				if (!Number.isFinite(x) || !Number.isFinite(y) || Math.hypot(x - presence.x, y - presence.y) > 80)
 					throw new BasecampError('표시할 위치가 올바르지 않습니다.');
 				const payload = JSON.stringify({ type, id: crypto.randomUUID(), username: presence.username,
-					fromX: presence.x, fromY: presence.y, x, y });
+					handle: presence.handle, avatarUrl: presence.avatarUrl, fromX: presence.x, fromY: presence.y, x, y });
 				for (const socket of basecampSockets.get(guildId) || [])
 					if (socket.readyState === WebSocket.OPEN) socket.send(payload);
 				return;

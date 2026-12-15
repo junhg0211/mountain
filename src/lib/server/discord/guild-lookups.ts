@@ -110,7 +110,8 @@ export async function lookupGuildResource<T>(
 	url: string,
 	authorization: string,
 	bucket: string,
-	allowCached: boolean
+	allowCached: boolean,
+	maxAgeMs = READ_CACHE_MS
 ): Promise<T | null> {
 	// If an authoritative refresh is in progress, let its result supersede any snapshot.
 	const current = state.inFlight.get(url);
@@ -118,12 +119,12 @@ export async function lookupGuildResource<T>(
 		try {
 			return (await current) as T | null;
 		} catch (error) {
-			const cached = allowCached ? cachedGuildResource<T | null>(url) : undefined;
+			const cached = allowCached ? cachedGuildResource<T | null>(url, maxAgeMs) : undefined;
 			if (cached !== undefined && isDiscordGuildUnavailable(error)) return cached;
 			throw error;
 		}
 	}
-	const cached = allowCached ? cachedGuildResource<T | null>(url) : undefined;
+	const cached = allowCached ? cachedGuildResource<T | null>(url, maxAgeMs) : undefined;
 	if (cached !== undefined) return cached;
 	checkCooldown(bucket);
 

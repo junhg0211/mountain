@@ -2,7 +2,7 @@ import { getSessionUser } from '$lib/server/auth';
 import { getDB } from '$lib/server/db';
 import { getMemberActivityRanking, recentActivityDateRange } from '$lib/server/db/member-activity';
 import { canManageGuild } from '$lib/server/db/user-guilds';
-import { getGuildMembers } from '$lib/server/discord/users';
+import { discordMemberProfile, getGuildMembers, getGuildProfiles } from '$lib/server/discord/users';
 import { selectGuildContext } from '$lib/server/guild-context';
 import { loadGuildActivityScores } from '$lib/server/guild-activity-scores';
 import { redirect } from '@sveltejs/kit';
@@ -46,7 +46,8 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 				getMemberActivityRanking(selectedGuildId, startDate, endDate),
 				loadGuildActivityScores(selectedGuildId, user.id, { startDate, endDate })
 			])
-		: [[], null];
+		: ([[], null] as const);
+	const guildId = selectedGuildId;
 	let members: Awaited<ReturnType<typeof getGuildMembers>> = [];
 	let memberListAvailable = true;
 	if (selectedGuildId) {
@@ -57,15 +58,15 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 			console.error(`Discord member list lookup failed for ${selectedGuildId}:`, error);
 		}
 	}
+	const profiles = guildId
+		? await getGuildProfiles(guildId, ranking.map((member) => member.userId))
+		: null;
 	const participantIds = new Set(ranking.map((member: { userId: string }) => member.userId));
 	const nonParticipants = members
 		.filter((member) => !member.user.bot && !participantIds.has(member.user.id))
 		.map((member) => ({
 			userId: member.user.id,
-			username: member.nick || member.user.global_name || member.user.username,
-			avatarUrl: member.user.avatar
-				? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.webp?size=80`
-				: null
+			...discordMemberProfile(guildId ?? '', member)
 		}))
 		.sort((a, b) => a.username.localeCompare(b.username, 'ko'));
 
@@ -75,7 +76,7 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		selectedGuildId,
 		startDate,
 		endDate,
-		ranking,
+		ranking: ranking.map((member) => ({ ...member, handle: null, ...profiles?.get(member.userId) })),
 		activityScores,
 		nonParticipants,
 		memberListAvailable

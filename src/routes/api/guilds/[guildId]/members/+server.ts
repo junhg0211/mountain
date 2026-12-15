@@ -1,7 +1,7 @@
 import { getSessionUser } from '$lib/server/auth';
 import { getDB } from '$lib/server/db';
 import { canManageGuild } from '$lib/server/db/user-guilds';
-import { searchGuildMembers } from '$lib/server/discord/users';
+import { discordMemberProfile, searchGuildMembers } from '$lib/server/discord/users';
 import { error, json, type RequestHandler } from '@sveltejs/kit';
 
 export const GET: RequestHandler = async ({ cookies, params, url }) => {
@@ -20,16 +20,12 @@ export const GET: RequestHandler = async ({ cookies, params, url }) => {
 	if (membership.length !== 1) error(403, 'Guild access denied.');
 	const canIncludeSelf = includeSelf && canManageGuild(String(membership[0].permissions));
 
-	const members = await searchGuildMembers(params.guildId, query);
+	const guildId = params.guildId;
+	const members = await searchGuildMembers(guildId, query, canIncludeSelf ? undefined : user.id);
 	return json({
-		members: members
-			.filter((member) => !member.user.bot && (canIncludeSelf || member.user.id !== user.id))
-			.map((member) => ({
-				id: member.user.id,
-				username: member.nick || member.user.global_name || member.user.username,
-				avatarUrl: member.user.avatar
-					? `https://cdn.discordapp.com/avatars/${member.user.id}/${member.user.avatar}.png`
-					: null
-			}))
+		members: members.map((member) => ({
+			id: member.user.id,
+			...discordMemberProfile(guildId, member)
+		}))
 	});
 };

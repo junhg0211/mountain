@@ -181,7 +181,7 @@ export async function getMemberActivityRanking(
 		ORDER BY (SUM(activity.message_count) + FLOOR(SUM(activity.voice_seconds) / ${VOICE_SCORE_SECONDS})) DESC,
 			SUM(activity.message_count) DESC, SUM(activity.voice_seconds) DESC, activity.user_id
 	`;
-	return rows.map((row: Record<string, unknown>, index: number) => ({
+	return (rows as Record<string, unknown>[]).map((row, index) => ({
 		rank: index + 1,
 		userId: String(row.user_id),
 		username: String(row.username),

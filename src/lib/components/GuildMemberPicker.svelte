@@ -1,20 +1,19 @@
 <script module lang="ts">
-	export type GuildMemberChoice = { id: string; username: string; avatarUrl: string | null };
+	export type GuildMemberChoice = { id: string; username: string; avatarUrl: string | null; handle: string };
 </script>
 
 <script lang="ts">
+	import DiscordProfile from '$lib/components/DiscordProfile.svelte';
 	import { onDestroy, untrack } from 'svelte';
 
 	let {
 		guildId,
 		name,
-		selected = $bindable(null),
-		showId = false
+		selected = $bindable(null)
 	}: {
 		guildId: string;
 		name: string;
 		selected?: GuildMemberChoice | null;
-		showId?: boolean;
 	} = $props();
 	const inputId = $props.id();
 	let query = $state('');
@@ -106,22 +105,15 @@
 		<div class="results" role="group" aria-label="사용자 검색 결과">
 			{#each results as member (member.id)}
 				<button type="button" onclick={() => choose(member)}>
-					{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i
-							>{member.username.slice(0, 1)}</i
-						>{/if}
-					<span>{member.username}</span>
+					<DiscordProfile name={member.username} profile={member} userId={member.id} />
 				</button>
 			{/each}
 		</div>
 	{/if}
 	{#if selected}
 		<div class="selected-user">
-			{#if selected.avatarUrl}<img src={selected.avatarUrl} alt="" />{:else}<i
-					>{selected.username.slice(0, 1)}</i
-				>{/if}
 			<div>
-				<small>선택된 사용자</small><strong>{selected.username}</strong>
-				{#if showId}<code>{selected.id}</code>{/if}
+				<small>선택된 사용자</small><DiscordProfile name={selected.username} profile={selected} userId={selected.id} />
 			</div>
 			<span>선택됨 ✓</span>
 		</div>
@@ -171,12 +163,6 @@
 	.results button:hover {
 		background: #252a34;
 	}
-	.results img,
-	.results i {
-		width: 30px;
-		height: 30px;
-		border-radius: 50%;
-	}
 	.selected-user {
 		display: flex;
 		align-items: center;
@@ -186,41 +172,19 @@
 		border: 1px solid #24523f;
 		border-radius: 10px;
 	}
-	.selected-user img,
-	.selected-user i {
-		width: 38px;
-		height: 38px;
-		border-radius: 50%;
-	}
-	.selected-user i {
-		display: grid;
-		place-items: center;
-		background: #7657ff;
-		font-style: normal;
-	}
 	.selected-user div {
 		display: grid;
 		gap: 1px;
 		flex: 1;
 	}
-	.selected-user small,
-	.selected-user code {
+	.selected-user small {
 		color: #7f9d90;
 		font-size: 10px;
-	}
-	.selected-user strong {
-		font-size: 14px;
 	}
 	.selected-user > span {
 		color: #76d9b0;
 		font-size: 11px;
 		font-weight: 750;
-	}
-	.results i {
-		display: grid;
-		place-items: center;
-		background: #7657ff;
-		font-style: normal;
 	}
 
 	.member-search input:not([type='hidden']) {
@@ -236,8 +200,5 @@
 	}
 	.selected-user {
 		margin-top: 2px;
-	}
-	.selected-user strong {
-		overflow-wrap: anywhere;
 	}
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DiscordProfile from '$lib/components/DiscordProfile.svelte';
 	import { onMount } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 
@@ -10,6 +11,7 @@
 		userId: string;
 		username: string;
 		avatarUrl: string | null;
+		handle: string;
 		x: number;
 		y: number;
 		seatedPropId: string | null;
@@ -114,7 +116,7 @@
 	let automaticPath: Array<{ x: number; y: number }> = [];
 	let rightMovePointerId: number | null = null;
 	let lastRightMovePathAt = 0;
-	let pings = $state<Array<{ id: string; username: string; x: number; y: number }>>([]);
+	let pings = $state<Array<{ id: string; username: string; handle: string | null; avatarUrl: string | null; x: number; y: number }>>([]);
 	let projectiles = $state<Array<{ id: string; fromX: number; fromY: number; x: number; y: number }>>([]);
 	const pressedKeys = new Set<string>();
 	const movementKeys = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd']);
@@ -327,6 +329,8 @@
 					const ping = {
 						id: String(message.id),
 						username: String(message.username),
+						handle: typeof message.handle === 'string' ? message.handle : null,
+						avatarUrl: typeof message.avatarUrl === 'string' ? message.avatarUrl : null,
 						x: Number(message.x),
 						y: Number(message.y)
 					};
@@ -2084,13 +2088,13 @@
 								<span>목적지</span>
 							</div>{/if}
 						{#each pings as ping (ping.id)}<div class="location-ping" style={`left:${ping.x * cameraLayout.cellSize}px;top:${ping.y * cameraLayout.cellSize}px`}>
-								<span>{ping.username}</span>
+								<span><DiscordProfile name={ping.username} profile={ping} /></span>
 							</div>{/each}
 						{#each projectiles as projectile (projectile.id)}<div class="projectile" style={`left:${projectile.fromX * cameraLayout.cellSize}px;top:${projectile.fromY * cameraLayout.cellSize}px;--projectile-x:${(projectile.x - projectile.fromX) * cameraLayout.cellSize}px;--projectile-y:${(projectile.y - projectile.fromY) * cameraLayout.cellSize}px`}></div>{/each}
 						{#each visiblePresences as presence (presence.id)}
-							<div class:mine={presence.id === presenceId} class:moving={presence.id === presenceId && (velocityX !== 0 || velocityY !== 0)} class:seated={Boolean(presence.seatedPropId)} class="avatar" style={`left:${presence.x * cameraLayout.cellSize}px;top:${presence.y * cameraLayout.cellSize}px;--avatar-size:${30 * renderedZoom * movementZoom}px;--avatar-border:${3 * renderedZoom * movementZoom}px`} title={presence.username}>
+							<div class:mine={presence.id === presenceId} class:moving={presence.id === presenceId && (velocityX !== 0 || velocityY !== 0)} class:seated={Boolean(presence.seatedPropId)} class="avatar" style={`left:${presence.x * cameraLayout.cellSize}px;top:${presence.y * cameraLayout.cellSize}px;--avatar-size:${30 * renderedZoom * movementZoom}px;--avatar-border:${3 * renderedZoom * movementZoom}px`} title={`${presence.username} (@${presence.handle})`}>
 								{#if presence.avatarUrl}<img src={presence.avatarUrl} alt="" />{:else}<span>{presence.username.slice(0, 1).toUpperCase()}</span>{/if}
-								<small>{presence.username}</small>
+								<small>{presence.username} · @{presence.handle}</small>
 							</div>
 						{/each}
 						{#each domProps as prop (prop.id)}
@@ -2748,7 +2752,9 @@
 	.avatar small {
 		position: absolute;
 		top: calc(var(--avatar-size) + 2px);
-		max-width: 100px;
+		max-width: 180px;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		padding: 2px 5px;
 		border-radius: 4px;
 		background: #0a0d12cc;
@@ -3961,7 +3967,7 @@
 		animation: location-ping 1s ease-out infinite;
 		pointer-events: none;
 	}
-	.location-ping span {
+	.location-ping > span {
 		position: absolute;
 		bottom: 24px;
 		left: 50%;

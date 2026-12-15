@@ -89,7 +89,7 @@
 								{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i
 										>{member.username.slice(0, 1)}</i
 									>{/if}
-								<span><b>{member.username}</b><small>{member.userId}</small></span>
+								<span><b>{member.username}</b>{#if member.handle}<small>@{member.handle}</small>{/if}</span>
 							</div>
 							<span>{member.messageCount.toLocaleString()}개</span>
 							<span>{formatDuration(member.voiceSeconds)}</span>
@@ -126,7 +126,7 @@
 							{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i
 									>{member.username.slice(0, 1)}</i
 								>{/if}
-							<span><b>{member.username}</b><small>{member.userId}</small></span>
+							<span><b>{member.username}</b>{#if member.handle}<small>@{member.handle}</small>{/if}</span>
 						</article>
 					{/each}
 				</div>

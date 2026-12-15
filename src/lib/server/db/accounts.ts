@@ -51,7 +51,7 @@ export async function getBalanceRanking(guildId: string, limit = 10) {
 		ORDER BY accounts.balance DESC, accounts.created_at ASC
 		LIMIT ${limit}
 	`;
-	return rows.map((row: { id: unknown; username: unknown; balance: unknown }, index: number) => ({
+	return (rows as { id: unknown; username: unknown; balance: unknown }[]).map((row, index) => ({
 		rank: index + 1,
 		userId: String(row.id),
 		username: String(row.username),
@@ -96,7 +96,7 @@ export async function getUserTransactions(guildId: string, userId: string, limit
 	`;
 
 	let runningBalance = moneyToCents(formatBalance(rows[0]?.current_balance || 0));
-	return rows.map((row: Record<string, unknown>) => {
+	return (rows as Record<string, unknown>[]).map((row: Record<string, unknown>) => {
 		const type = String(row.transaction_type) as TransactionType;
 		const outgoing = String(row.sender_id || '') === userId;
 		const credit =
@@ -117,7 +117,7 @@ export async function getUserTransactions(guildId: string, userId: string, limit
 		return {
 			id: String(row.id),
 			type,
-			direction: credit ? 'credit' : 'debit',
+			direction: credit ? ('credit' as const) : ('debit' as const),
 			counterparty:
 				type === 'transfer' || type === 'scheduled_transfer' || type === 'bet_weighted'
 					? String(
@@ -126,6 +126,8 @@ export async function getUserTransactions(guildId: string, userId: string, limit
 								: row.sender_name || '알 수 없는 사용자'
 						)
 					: null,
+			counterpartyId: (outgoing ? row.recipient_id : row.sender_id)
+				? String(outgoing ? row.recipient_id : row.sender_id) : null,
 			amount: formatBalance(row.amount),
 			balanceAfter,
 			bettingPool: row.betting_pool_id
@@ -152,7 +154,7 @@ export async function getGuildTransactions(guildId: string, limit = 50) {
 		ORDER BY transactions.created_at DESC, transactions.id DESC
 		LIMIT ${safeLimit}
 	`;
-	return rows.map((row: Record<string, unknown>) => ({
+	return (rows as Record<string, unknown>[]).map((row: Record<string, unknown>) => ({
 		id: String(row.id),
 		type: String(row.transaction_type) as TransactionType,
 		amount: formatBalance(row.amount),

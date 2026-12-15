@@ -1,7 +1,7 @@
 import { isStoredReservationAction } from '../../economy/betting-reservations';
 import { getDB } from '../db';
 import { getCurrencyUnit } from '../db/guild-settings';
-import { getGuildDisplayNames } from '../discord/users';
+import { getGuildProfiles } from '../discord/users';
 import { getKoreanAttendanceDate } from '../economy/korean-date';
 import { ensurePolicy, readPolicy, readWallet } from '../economy/fluer/wallet';
 import { MAX_FLUER } from '../economy/fluer/units';
@@ -83,17 +83,16 @@ export async function listSessions(guildId: string) {
 			AND q.position=(SELECT MIN(position) FROM cbp_queue x WHERE x.guild_id=s.guild_id AND x.session_id=s.id)
 		WHERE s.guild_id=${guildId} AND s.ended_at IS NULL ORDER BY s.created_at DESC, s.id LIMIT 100
 	`;
-	const names = getGuildDisplayNames(
-		guildId,
-		rows.map((row: Row) => String(row.owner_id))
-	);
+	const profiles = await getGuildProfiles(guildId, (rows as Row[]).map((row) => String(row.owner_id)));
 	return (rows as Row[]).map((row) => {
 		const active = Boolean(row.status && isOpenRound(row));
 		const condition = row.base_amount === null ? null : readCondition(row);
 		return {
 			id: String(row.id),
 			title: String(row.title),
-			ownerName: names.get(String(row.owner_id)) ?? String(row.owner_name),
+			ownerName: profiles.get(String(row.owner_id))?.username ?? String(row.owner_name),
+			ownerId: String(row.owner_id),
+			ownerProfile: profiles.get(String(row.owner_id)) ?? null,
 			participantCount: Number(active ? row.active_count : row.lobby_count),
 			sequence: Number(row.round_sequence) + (active ? 0 : 1),
 			status: (active ? row.status : 'WAITING') as RoundStatus,
@@ -117,17 +116,16 @@ export async function listPastSessions(guildId: string, page: number) {
 		LIMIT ${PAST_SESSION_PAGE_SIZE + 1} OFFSET ${offset}
 	`) as Row[];
 	const sessions = rows.slice(0, PAST_SESSION_PAGE_SIZE);
-	const names = getGuildDisplayNames(
-		guildId,
-		sessions.map((row) => String(row.owner_id))
-	);
+	const profiles = await getGuildProfiles(guildId, sessions.map((row) => String(row.owner_id)));
 	return {
 		page,
 		hasNext: rows.length > PAST_SESSION_PAGE_SIZE,
 		games: sessions.map((row) => ({
 			id: String(row.id),
 			title: String(row.title),
-			ownerName: names.get(String(row.owner_id)) ?? String(row.owner_name),
+			ownerName: profiles.get(String(row.owner_id))?.username ?? String(row.owner_name),
+			ownerId: String(row.owner_id),
+			ownerProfile: profiles.get(String(row.owner_id)) ?? null,
 			roundCount: Number(row.round_sequence),
 			endedAt: new Date(Number(row.ended_epoch) * 1000).toISOString()
 		}))
@@ -180,7 +178,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 				.filter((payout) => payout.sequence === row.sequence)
 				.map((payout) => ({
 					userId: String(payout.user_id),
-					name: String(payout.username ?? payout.user_id),
+					name: String(payout.username ?? '알 수 없는 사용자'),
 					amount: String(payout.payout)
 				}))
 		}));
@@ -229,7 +227,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		const events = (actionRows as Row[]).map((row) => ({
 			id: String(row.id),
 			userId: String(row.user_id),
-			name: String(row.username ?? row.user_id),
+			name: String(row.username ?? '알 수 없는 사용자'),
 			action: String(row.action),
 			before: Number(row.counter_before),
 			after: Number(row.counter_after),
@@ -354,7 +352,7 @@ export async function sessionView(key: SessionKey, userId?: string) {
 			id: sessionId,
 			title: String(session.title),
 			ownerId,
-			ownerName: String(owner?.username ?? ownerId),
+			ownerName: String(owner?.username ?? '알 수 없는 사용자'),
 			version: Number(session.version),
 			sequence,
 			active,
@@ -405,36 +403,42 @@ export async function sessionView(key: SessionKey, userId?: string) {
 		};
 	});
 
-	const names = getGuildDisplayNames(guildId, [
+	const profiles = await getGuildProfiles(guildId, [
 		view.ownerId,
 		...view.lobby.map((member) => member.userId),
 		...view.gameParticipants.map((member) => member.userId),
+		...view.participants.map((member) => member.userId),
 		...view.events.map((event) => event.userId),
 		...view.pastRounds.flatMap((round) => round.payouts.map((payout) => payout.userId))
 	]);
 	return {
 		...view,
-		ownerName: names.get(view.ownerId) ?? view.ownerName,
+		ownerName: profiles.get(view.ownerId)?.username ?? view.ownerName,
+		ownerProfile: profiles.get(view.ownerId) ?? null,
 		lobby: view.lobby.map((member) => ({
 			...member,
-			name: names.get(member.userId) ?? member.name
+			name: profiles.get(member.userId)?.username ?? member.name,
+			profile: profiles.get(member.userId) ?? null
 		})),
 		gameParticipants: view.gameParticipants.map((member) => ({
 			...member,
-			name: names.get(member.userId) ?? member.name
+			name: profiles.get(member.userId)?.username ?? member.name,
+			profile: profiles.get(member.userId) ?? null
 		})),
 		participants: view.participants.map((member) => ({
 			...member,
-			name: names.get(member.userId) ?? member.name
+			name: profiles.get(member.userId)?.username ?? member.name,
+			profile: profiles.get(member.userId) ?? null
 		})),
 		pastRounds: view.pastRounds.map((round) => ({
 			...round,
 			payouts: round.payouts.map((payout) => ({
 				...payout,
-				name: names.get(payout.userId) ?? payout.name
+				name: profiles.get(payout.userId)?.username ?? payout.name,
+				profile: profiles.get(payout.userId) ?? null
 			}))
 		})),
-		events: view.events.map((event) => ({ ...event, name: names.get(event.userId) ?? event.name }))
+		events: view.events.map((event) => ({ ...event, name: profiles.get(event.userId)?.username ?? event.name, profile: profiles.get(event.userId) ?? null }))
 	};
 }
 

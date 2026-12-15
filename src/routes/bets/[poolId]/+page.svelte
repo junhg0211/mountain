@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DiscordProfile from '$lib/components/DiscordProfile.svelte';
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import type { SubmitFunction } from '@sveltejs/kit';
@@ -23,8 +24,8 @@
 	let owner = $derived(view.ownerId === view.userId);
 	let pending = $state(false);
 	let moveUrl = $derived(`?/move&guild=${data.guildId}`);
-	let turnName = $derived(
-		view.participants.find((player) => player.userId === round?.turnUserId)?.name
+	let turnPlayer = $derived(
+		view.participants.find((player) => player.userId === round?.turnUserId)
 	);
 	let isMyTurn = $derived(Boolean(round?.turnUserId && round.turnUserId === view.userId));
 	const playerActionLabels = new Map([
@@ -179,7 +180,7 @@
 		<div class="compact-flow">
 			<h1>{view.title}</h1>
 			<div class="game-byline">
-				<span>개설자 {view.ownerName}</span><span class="game-id">#{view.id}</span>
+				<span>개설자 <DiscordProfile name={view.ownerName} profile={view.ownerProfile} userId={view.ownerId} /></span><span class="game-id">#{view.id}</span>
 				{#if !view.ended}
 					<TurnSound
 						scope={JSON.stringify([data.guildId, view.userId, view.id])}
@@ -210,7 +211,7 @@
 								<ul class="lobby-roster" aria-label="다음 판 참가자">
 									{#each view.lobby as member (member.userId)}
 										<li>
-											<span>{member.name}</span>
+											<span><DiscordProfile name={member.name} profile={member.profile} userId={member.userId} /></span>
 											{#if owner && member.userId !== view.userId}
 												<button
 													type="submit"
@@ -287,9 +288,9 @@
 									>내 차례{#if remainingSeconds !== null}
 										· {remainingSeconds}초{/if}</strong
 								>
-							{:else if turnName}
+							{:else if turnPlayer}
 								<span class="turn-note"
-									>현재 차례 <strong>{turnName}</strong>{#if remainingSeconds !== null}
+									>현재 차례 <strong><DiscordProfile name={turnPlayer.name} profile={turnPlayer.profile} userId={turnPlayer.userId} /></strong>{#if remainingSeconds !== null}
 										· {remainingSeconds}초{/if}</span
 								>
 							{/if}
@@ -459,7 +460,7 @@
 										class:current-player={player.userId === round.turnUserId}
 										class:folded-player={player.folded}
 									>
-										<th scope="row">{player.name}</th>
+										<th scope="row"><DiscordProfile name={player.name} profile={player.profile} userId={player.userId} /></th>
 										<td>
 											<div class="player-status">
 												{#if player.userId === round.turnUserId}<span>행동 차례</span>{/if}
@@ -514,7 +515,7 @@
 														type="checkbox"
 														name="winner"
 														value={player.userId}
-													/>{player.name}</label
+													/><DiscordProfile name={player.name} profile={player.profile} userId={player.userId} /></label
 												>
 											{/each}
 										</div>
@@ -570,7 +571,7 @@
 							<tbody>
 								{#each view.events as event}
 									<tr>
-										<th scope="row">{event.name}</th>
+										<th scope="row"><DiscordProfile name={event.name} profile={event.profile} userId={event.userId} /></th>
 										<td
 											>{event.action === 'STAGE_START'
 												? '다음 단계 시작'
@@ -615,7 +616,7 @@
 										<td>
 											{statusLabel(past.status)}
 											{#each past.payouts as payout (payout.userId)}
-												<div>{payout.name} · <FluerAmount value={payout.amount} prefix="+" /></div>
+												<div><DiscordProfile name={payout.name} profile={payout.profile} userId={payout.userId} /> · <FluerAmount value={payout.amount} prefix="+" /></div>
 											{/each}
 										</td>
 										<td
@@ -779,7 +780,7 @@
 				{#if view.gameParticipants.length}
 					<ul>
 						{#each view.gameParticipants as member (member.userId)}
-							<li>{member.name}</li>
+							<li><DiscordProfile name={member.name} profile={member.profile} userId={member.userId} /></li>
 						{/each}
 					</ul>
 				{:else}

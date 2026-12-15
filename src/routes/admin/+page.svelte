@@ -1,11 +1,12 @@
 <script lang="ts">
+	import DiscordProfile from '$lib/components/DiscordProfile.svelte';
 	import GuildActivityHeatmap from '$lib/components/GuildActivityHeatmap.svelte';
 	import { formatMoneyDisplay, formatSignificantDigits } from '$lib/economy/money-display';
 	const { data, form } = $props();
 	const selectedGuild = $derived(
 		data.guilds.find((guild: { id: string }) => guild.id === data.selectedGuildId)
 	);
-	type Member = { id: string; username: string; avatarUrl: string | null };
+	type Member = { id: string; username: string; avatarUrl: string | null; handle: string };
 	type Item = (typeof data.items)[number];
 	let query = $state('');
 	let results = $state<Member[]>([]);
@@ -101,11 +102,6 @@
 		item_sale: '아이템 판매',
 		redemption_burn: '준비금 연계 소각'
 	};
-	function transactionRoute(transaction: Transaction) {
-		const sender = transaction.sender?.name || '시스템';
-		const recipient = transaction.recipient?.name || '시스템';
-		return `${sender} → ${recipient}`;
-	}
 	function formatTime(value: string) {
 		return new Intl.DateTimeFormat('ko-KR', {
 			timeZone: 'Asia/Seoul',
@@ -139,7 +135,7 @@
 			><button>적용</button>
 		</form>
 	</section>
-	{#if form?.message}<div class:success={form.success} class="notice">{form.message}</div>{/if}
+	{#if form?.message}<div class:success={form.success} class="notice">{#if form.profile}<DiscordProfile name={form.profile.username} profile={form.profile} /> {/if}{form.message}</div>{/if}
 	{#if selectedGuild}<section class="card">
 			<span>SERVER SETTINGS</span>
 			<h2>{selectedGuild.name}</h2>
@@ -177,7 +173,7 @@
 				<form method="POST" action={`?/redeemBurn&guild=${selectedGuild.id}`} class="reserve-burn" onsubmit={(event) => { if (!confirm('선택한 회원의 서버 화폐를 소각하고 대응하는 장부상 준비금을 차감합니다. 실제 현실 재화 지급은 Mountain 외부에서 직접 처리해야 합니다. 계속하시겠습니까?')) event.preventDefault(); }}>
 					<input type="hidden" name="guildId" value={selectedGuild.id} /><input type="hidden" name="targetId" value={target?.id || ''} />
 					<h4>준비금 연계 소각</h4><p>소각할 TOKUN과 차감할 준비금 금액을 각각 입력합니다. 화폐 소각·준비금 차감·이력 기록을 하나의 장부 거래로 처리합니다. 현실 재화 지급은 처리하지 않습니다.</p>
-					<label class="search">대상 사용자<input bind:value={query} oninput={schedule} autocomplete="off" placeholder="닉네임 또는 사용자 이름 검색" />{#if searching}<span class="search-state">검색 중…</span>{/if}{#if results.length}<div class="results">{#each results as member}<button type="button" onclick={() => choose(member)}>{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i>{member.username.slice(0, 1)}</i>{/if}<span>{member.username}</span></button>{/each}</div>{/if}</label>
+					<label class="search">대상 사용자<input bind:value={query} oninput={schedule} autocomplete="off" placeholder="닉네임 또는 사용자 이름 검색" />{#if searching}<span class="search-state">검색 중…</span>{/if}{#if results.length}<div class="results">{#each results as member}<button type="button" onclick={() => choose(member)}><DiscordProfile name={member.username} profile={member} userId={member.id} /></button>{/each}</div>{/if}</label>
 					<label>소각할 서버 화폐 ({selectedGuild.currencyUnit})<input name="tokenAmount" inputmode="decimal" placeholder="0.01" required /></label><label>차감할 준비금 ({data.fiatEconomy?.currencyCode ?? 'KRW'})<input name="fiatAmount" inputmode="decimal" placeholder="0.01" required /></label><label>참조번호<input name="referenceNumber" maxlength="120" /></label><label>비고<textarea name="notes" maxlength="1000" rows="2"></textarea></label><button class="danger" disabled={!target || !data.fiatEconomy?.enabled}>준비금 연계 소각 확인</button>
 				</form>
 			</section>
@@ -267,9 +263,7 @@
 								{#each itemMemberResults as member}<button
 										type="button"
 										onclick={() => chooseItemRecipient(member)}
-										>{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i
-												>{member.username.slice(0, 1)}</i
-											>{/if}<span>{member.username}</span></button
+										><DiscordProfile name={member.username} profile={member} userId={member.id} /></button
 									>{/each}
 							</div>{/if}</label
 					>
@@ -638,9 +632,7 @@
 							class="results"
 						>
 							{#each results as member}<button type="button" onclick={() => choose(member)}
-									>{#if member.avatarUrl}<img src={member.avatarUrl} alt="" />{:else}<i
-											>{member.username.slice(0, 1)}</i
-										>{/if}<span>{member.username}</span></button
+									><DiscordProfile name={member.username} profile={member} userId={member.id} /></button
 								>{/each}
 						</div>{/if}</label
 				>
@@ -649,7 +641,7 @@
 								>{target.username.slice(0, 1)}</i
 							>{/if}
 						<div>
-							<small>작업 대상</small><strong>{target.username}</strong><code>{target.id}</code>
+							<small>작업 대상</small><strong>{target.username}</strong><code>@{target.handle}</code>
 						</div>
 						<span>선택됨 ✓</span>
 					</div>{/if}
@@ -680,7 +672,7 @@
 									><time>{formatTime(transaction.createdAt)}</time>
 								</div>
 								<div class="log-route">
-									<strong>{transactionRoute(transaction)}</strong>{#if transaction.bettingPool}<a
+									<strong>{#each [transaction.sender, transaction.recipient] as party, index}{#if index} → {/if}{#if party}<DiscordProfile name={party.name} profile={party.profile} userId={party.id} />{:else}시스템{/if}{/each}</strong>{#if transaction.bettingPool}<a
 											href={`/bets/${transaction.bettingPool.id}`}
 											>#{transaction.bettingPool.id} {transaction.bettingPool.title}</a
 										>{/if}
@@ -1145,18 +1137,6 @@
 		display: flex;
 		align-items: center;
 		gap: 9px;
-	}
-	.results img,
-	.results i {
-		width: 28px;
-		height: 28px;
-		border-radius: 50%;
-	}
-	.results i {
-		display: grid;
-		place-items: center;
-		background: #7657ff;
-		font-style: normal;
 	}
 	.search-state {
 		position: absolute;

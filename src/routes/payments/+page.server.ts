@@ -5,7 +5,7 @@ import {
 } from '$lib/server/db/automatic-payments';
 import { getDB } from '$lib/server/db';
 import { ensureUser } from '$lib/server/db/users';
-import { addGuildMemberRole, getGuildMember, removeGuildMemberRole } from '$lib/server/discord/users';
+import { addGuildMemberRole, getGuildMember, getGuildProfiles, removeGuildMemberRole } from '$lib/server/discord/users';
 import { parseMoney } from '$lib/server/economy/money';
 import { fail, redirect } from '@sveltejs/kit';
 import { sendTransactionNotification } from '$lib/server/bot/notifications';
@@ -33,9 +33,14 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	const selectedGuildId = selectGuildContext(cookies, url.searchParams.get('guild'), guilds);
 	const [plans, payments] = selectedGuildId
 		? await Promise.all([listRolePlans(selectedGuildId), getUserAutomaticPayments(selectedGuildId, user.id)])
-		: [[], { subscriptions: [], transfers: [], runs: [] }];
+		: ([[], { subscriptions: [], transfers: [], runs: [] }] as const);
 	const currencyUnit = guilds.find((guild: { id: string }) => guild.id === selectedGuildId)?.currencyUnit || 'coin';
-	return { user, guilds, selectedGuildId, currencyUnit, plans, ...payments };
+	const profiles = selectedGuildId ? await getGuildProfiles(selectedGuildId, payments.transfers.map((item) => item.recipientId)) : null;
+	return { user, guilds, selectedGuildId, currencyUnit, plans, ...payments,
+		transfers: payments.transfers.map((item) => ({
+			...item, recipientProfile: profiles?.get(item.recipientId) ?? null
+		}))
+	};
 };
 
 export const actions: Actions = {

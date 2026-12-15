@@ -34,7 +34,7 @@ import { canManageGuild } from '$lib/server/db/user-guilds';
 import { getCurrencyUnit } from '$lib/server/db/guild-settings';
 import { getFiatEconomy, listExchangeRateCandles } from '$lib/server/db/fiat-economy';
 import { ensureUser } from '$lib/server/db/users';
-import { getGuildMember } from '$lib/server/discord/users';
+import { getGuildMember, getGuildProfiles } from '$lib/server/discord/users';
 import { parseMoney } from '$lib/server/economy/money';
 import { formatMoneyDisplay } from '$lib/economy/money-display';
 import {
@@ -159,23 +159,38 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 				getFiatEconomy(selectedGuildId),
 				listExchangeRateCandles(selectedGuildId)
 			])
-		: [[], [], null, [], '0.00', [], [], [], [], null, []];
+		: ([[], [], null, [], '0.00', [], [], [], [], null, []] as const);
+	const profiles = selectedGuildId ? await getGuildProfiles(selectedGuildId, [
+		user.id,
+		...ranking.map((entry) => entry.userId),
+		...attendanceLeaderboard.map((entry) => entry.userId),
+		...dailyMemories.map((entry) => entry.userId),
+		...transactions.flatMap((entry) => entry.counterpartyId ? [entry.counterpartyId] : [])
+	]) : null;
+	const userProfile = profiles?.get(user.id);
+	const withProfile = <T extends { userId: string; username: string }>(entry: T) => {
+		const profile = profiles?.get(entry.userId);
+		return { ...entry, username: profile?.username ?? entry.username, profile: profile ?? null };
+	};
 	return {
-		user,
+		user: { ...user, handle: null, ...userProfile },
 		guilds,
 		selectedGuildId,
 		botConnected,
-		ranking,
-		transactions,
+		ranking: ranking.map((entry) => withProfile(entry)),
+		transactions: transactions.map((transaction) => ({
+			...transaction,
+			counterpartyProfile: profiles?.get(transaction.counterpartyId ?? '') ?? null
+		})),
 		attendance,
-		attendanceLeaderboard,
+		attendanceLeaderboard: attendanceLeaderboard.map((entry) => withProfile(entry)),
 		voiceRewardRemaining,
 		inventory,
 		itemMovements,
 		shopItems: shopItems.filter((item) => item.purchasePrice !== null || item.sellPrice !== null),
-		dailyMemories,
+		dailyMemories: dailyMemories.map((entry) => withProfile(entry)),
 		fiatEconomy,
-		exchangeRateCandles,
+		exchangeRateCandles: [...exchangeRateCandles],
 		defaultMemoryDate: yesterday(koreanDate().date),
 		notice
 	};

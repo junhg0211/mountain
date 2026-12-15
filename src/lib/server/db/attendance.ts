@@ -125,7 +125,7 @@ export async function getAttendanceLeaderboard(guildId: string, limit = 10) {
 			current_streak DESC, attendance_streaks.updated_at ASC
 		LIMIT ${limit}
 	`;
-	return rows.map((row: Record<string, unknown>, index: number) => ({
+	return (rows as Record<string, unknown>[]).map((row: Record<string, unknown>, index: number) => ({
 		rank: index + 1,
 		userId: String(row.user_id),
 		username: String(row.username || '알 수 없는 사용자'),

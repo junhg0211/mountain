@@ -29,11 +29,13 @@ import {
 import { canManageGuild } from '$lib/server/db/user-guilds';
 import { ensureUser } from '$lib/server/db/users';
 import {
+	discordMemberProfile,
 	getGuildMember,
+	getGuildProfiles,
+	getGuildRoles,
 	getGuildTextChannels,
 	removeGuildMemberRole
 } from '$lib/server/discord/users';
-import { getGuildRoles } from '$lib/server/discord/users';
 import { disableRolePlan, listRolePlans, saveRolePlan } from '$lib/server/db/automatic-payments';
 import {
 	adjustReportedReserve,
@@ -118,6 +120,14 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	const totalSupply = selectedGuildId ? await getTotalSupply(selectedGuildId) : '0.00';
 	const channels = selectedGuildId ? await getGuildTextChannels(selectedGuildId) : [];
 	const transactions = selectedGuildId ? await getGuildTransactions(selectedGuildId) : [];
+	const profiles = selectedGuildId ? await getGuildProfiles(selectedGuildId, transactions.flatMap(
+		({ sender, recipient }) => [sender, recipient].flatMap((party) => party ? [party.id] : [])
+	)) : null;
+	const withProfile = (party: { id: string; name: string } | null) => {
+		if (!party) return null;
+		const profile = profiles?.get(party.id);
+		return { ...party, name: profile?.username ?? party.name, profile };
+	};
 	const [roles, rolePlans, items, activityScores] = selectedGuildId
 		? await Promise.all([
 				getGuildRoles(selectedGuildId),
@@ -133,7 +143,9 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 		selectedGuildId,
 		totalSupply,
 		channels,
-		transactions,
+		transactions: transactions.map((transaction) => ({
+			...transaction, sender: withProfile(transaction.sender), recipient: withProfile(transaction.recipient)
+		})),
 		roles: roles.filter((role) => !role.managed && role.name !== '@everyone'),
 		rolePlans,
 		items,
@@ -173,7 +185,8 @@ async function handleAdjustment(cookies: Cookies, request: Request, type: Balanc
 		);
 		return {
 			success: true,
-			message: `${member.nick || member.user.username}님에게 ${formatMoneyDisplay(amount)}을 ${type === 'mint' ? '발행' : '소각'}했습니다. 현재 소지금: ${formatMoneyDisplay(balance)}`
+			profile: discordMemberProfile(guildId, member),
+			message: `${formatMoneyDisplay(amount)}을 ${type === 'mint' ? '발행' : '소각'}했습니다. 현재 소지금: ${formatMoneyDisplay(balance)}`
 		};
 	} catch (error) {
 		if (error instanceof InsufficientBalanceError)
@@ -258,7 +271,11 @@ export const actions: Actions = {
 		try {
 			const result = await redeemAndBurn({ guildId, userId: targetId, administratorId: user.id, tokenAmount, fiatAmount, referenceNumber, notes });
 			await sendTransactionNotification(guildId, `🏦 **Reserve-linked burn · 준비금 연계 소각**\n대상: <@${targetId}>\n소각: **${formatMoneyDisplay(tokenAmount)}**\n장부상 준비금 차감: **${formatMoneyDisplay(result.fiatAmount)}**\n처리 관리자: <@${user.id}>`).catch(console.error);
-			return { success: true, message: `${member.nick || member.user.username}님의 ${formatMoneyDisplay(tokenAmount)}을 소각하고 장부상 준비금 ${formatMoneyDisplay(result.fiatAmount)}을 차감했습니다. 환율: ${result.rateBefore ? formatSignificantDigits(result.rateBefore) : '산정 불가'} → ${result.rateAfter ? formatSignificantDigits(result.rateAfter) : '산정 불가'}` };
+			return {
+				success: true,
+				profile: discordMemberProfile(guildId, member),
+				message: `${formatMoneyDisplay(tokenAmount)}을 소각하고 장부상 준비금 ${formatMoneyDisplay(result.fiatAmount)}을 차감했습니다. 환율: ${result.rateBefore ? formatSignificantDigits(result.rateBefore) : '산정 불가'} → ${result.rateAfter ? formatSignificantDigits(result.rateAfter) : '산정 불가'}`
+			};
 		} catch (error) {
 			if (error instanceof FiatEconomyDisabledError) return fail(400, { message: '현실화폐 연동을 먼저 활성화해 주세요.' });
 			if (error instanceof InsufficientReserveError) return fail(400, { message: '장부상 준비금이 부족합니다.' });
@@ -362,7 +379,8 @@ export const actions: Actions = {
 			});
 			return {
 				success: true,
-				message: `${member.nick || member.user.username}님에게서 ${item.iconEmoji} ${item.name} ${quantity}개를 회수했습니다. 현재 보유 수량: ${totalQuantity}개`
+				profile: discordMemberProfile(guildId, member),
+				message: `${item.iconEmoji} ${item.name} ${quantity}개를 회수했습니다. 현재 보유 수량: ${totalQuantity}개`
 			};
 		} catch (error) {
 			if (error instanceof ItemNotFoundError)
@@ -415,7 +433,8 @@ export const actions: Actions = {
 			});
 			return {
 				success: true,
-				message: `${member.nick || member.user.username}님에게 ${item.iconEmoji} ${item.name} ${quantity}개를 지급했습니다. 현재 보유 수량: ${totalQuantity}개`
+				profile: discordMemberProfile(guildId, member),
+				message: `${item.iconEmoji} ${item.name} ${quantity}개를 지급했습니다. 현재 보유 수량: ${totalQuantity}개`
 			};
 		} catch (error) {
 			if (error instanceof ItemNotFoundError)

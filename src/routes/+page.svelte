@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DiscordProfile from '$lib/components/DiscordProfile.svelte';
 	import GuildMemberPicker, {
 		type GuildMemberChoice
 	} from '$lib/components/GuildMemberPicker.svelte';
@@ -90,7 +91,6 @@
 			| 'item_sale'
 			| 'redemption_burn';
 		direction: 'credit' | 'debit';
-		counterparty: string | null;
 		bettingPool: { id: string; title: string } | null;
 	}) {
 		const legacyPool = transaction.bettingPool
@@ -122,9 +122,7 @@
 			return transaction.direction === 'credit'
 				? `${legacyPool} 가중치 정산 수령`
 				: `${legacyPool} 가중치 정산 지급`;
-		return transaction.direction === 'credit'
-			? `${transaction.counterparty}님에게서 받음`
-			: `${transaction.counterparty}님에게 송금`;
+		return transaction.direction === 'credit' ? '송금 받음' : '송금 보냄';
 	}
 	function formatTransactionTime(value: string) {
 		return new Intl.DateTimeFormat('ko-KR', {
@@ -161,7 +159,7 @@
 		<a class="brand" href="/"><span class="mark">M</span><span>Mountain</span></a>
 		{#if data.user}
 			<div class="user">
-				<span>{data.user.username}</span>
+				<DiscordProfile name={data.user.username} profile={data.user} userId={data.user.id} />
 				{#if selectedGuild}<a class="basecamp-button" href={`/crypt?guild=${selectedGuild.id}`}
 						>암호 도구</a
 					>{/if}
@@ -460,7 +458,7 @@
 								<ol class="attendance-ranking">
 									{#each data.attendanceLeaderboard as entry}
 										<li>
-											<b>{entry.rank}</b><span>{entry.username}</span>
+											<b>{entry.rank}</b><DiscordProfile name={entry.username} profile={entry.profile} userId={entry.userId} />
 											<small>현재 {entry.currentStreak}일</small><strong
 												>최장 {entry.longestStreak}일</strong
 											>
@@ -528,7 +526,7 @@
 											<div class="memory-entry">
 												<p>{memory.content}</p>
 												<div class="memory-author">
-													<i>{memory.username.slice(0, 1)}</i><span>{memory.username}</span>
+													<DiscordProfile name={memory.username} profile={memory.profile} userId={memory.userId} />
 												</div>
 											</div>
 										</article>
@@ -572,7 +570,6 @@
 							guildId={selectedGuild.id}
 							name="recipientId"
 							bind:selected={selectedRecipient}
-							showId
 						/>
 						<label
 							>금액
@@ -603,7 +600,7 @@
 						</div>
 						<ol class="ranking">
 							{#each data.ranking as entry}<li>
-									<b>{entry.rank}</b><span>{entry.username}</span><strong
+									<b>{entry.rank}</b><DiscordProfile name={entry.username} profile={entry.profile} userId={entry.userId} /><strong
 										>{formatMoneyDisplay(entry.balance)} {selectedGuild.currencyUnit}</strong
 									>
 								</li>{/each}
@@ -628,6 +625,13 @@
 									>
 									<div>
 										<strong>{transactionTitle(transaction)}</strong>
+									{#if transaction.counterparty}
+										<DiscordProfile
+											name={transaction.counterpartyProfile?.username ?? transaction.counterparty}
+											profile={transaction.counterpartyProfile}
+											userId={transaction.counterpartyId}
+										/>
+									{/if}
 										<time datetime={transaction.createdAt}
 											>{formatTransactionTime(transaction.createdAt)}</time
 										>
@@ -663,7 +667,7 @@
 >
 	{#if selectedRecipient && selectedGuild}
 		<div class="transfer-summary">
-			<div><span>받는 사람</span><strong>{selectedRecipient.username}</strong></div>
+			<div><span>받는 사람</span><DiscordProfile name={selectedRecipient.username} profile={selectedRecipient} userId={selectedRecipient.id} /></div>
 			<div>
 				<span>송금 금액</span><strong>{transferAmount.trim()} {selectedGuild.currencyUnit}</strong>
 			</div>
@@ -1564,18 +1568,6 @@
 		font-size: 11px;
 	}
 
-	.memory-author i {
-		display: grid;
-		width: 18px;
-		height: 18px;
-		place-items: center;
-		border-radius: 50%;
-		color: #cbc4f5;
-		background: #342c59;
-		font-size: 9px;
-		font-style: normal;
-		font-weight: 800;
-	}
 
 	.memory-empty {
 		display: grid;
@@ -1938,9 +1930,6 @@
 		}
 		.status {
 			white-space: nowrap;
-		}
-		.user > span {
-			display: none;
 		}
 	}
 </style>

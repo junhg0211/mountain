@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DiscordProfile from '$lib/components/DiscordProfile.svelte';
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '@sveltejs/kit';
 	import Live from '$lib/components/CbpLive.svelte';
@@ -218,7 +219,7 @@
 							</div>
 							<div class="compact-flow">
 								<h3>{session.title}</h3>
-								<p class="muted">개설자 {session.ownerName}</p>
+								<p class="muted">개설자 <DiscordProfile name={session.ownerName} profile={session.ownerProfile} userId={session.ownerId} /></p>
 							</div>
 							<dl class="compact-metrics card-pot">
 								<div>
@@ -271,7 +272,7 @@
 								</div>
 								<div class="compact-flow">
 									<h3>{game.title}</h3>
-									<p class="muted">개설자 {game.ownerName}</p>
+									<p class="muted">개설자 <DiscordProfile name={game.ownerName} profile={game.ownerProfile} userId={game.ownerId} /></p>
 								</div>
 								<footer class="card-meta">
 									<span class="muted">총 {game.roundCount}판</span>
