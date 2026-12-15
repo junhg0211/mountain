@@ -46,7 +46,7 @@
 			{@const bulkSelected = selectedSlots?.includes(i) ?? false}
 			{@const verdict = marks[i] === 'W' ? '승리' : marks[i] === 'R' ? '반환' : '패배'}
 			{@const odds = d.slots[i]?.odds}
-			{@const label = preview ? (!toggleMark && odds ? `×${odds}` : '') : labels[i]}
+			{@const label = preview ? (!toggleMark ? odds : '') : labels[i]}
 			{@const areaName =
 				i < 0
 					? `${index + 1}번 영역 · 미연결`
@@ -199,7 +199,7 @@
 		font-weight: 700;
 	}
 	.preview text {
-		opacity: 0.55;
+		opacity: 0.28;
 	}
 	.preview g:is(.selected, .bulk-selected, :hover, :focus-visible) text {
 		opacity: 1;
