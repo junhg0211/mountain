@@ -25,7 +25,7 @@
 	const labelSize = $derived(scale > 0 ? Math.max(d.width / 60, 14 / scale) : d.width / 60);
 </script>
 
-<div class="board-frame" class:preview>
+<div class="board-frame" class:preview class:result-preview={preview && Boolean(toggleMark)}>
 	<svg
 		width={d.width}
 		height={d.height}
@@ -39,14 +39,23 @@
 		{#each d.areas as a, index}
 			{@const i = areaSlot(d.slots, a)}
 			{@const off = preview ? Boolean(toggleMark && i < 0) : i < 0 || disabled[i]}
-			{@const label = preview ? String(index + 1) : labels[i]}
+			{@const label = preview
+				? !toggleMark && selected === index
+					? String(index + 1)
+					: ''
+				: labels[i]}
+			{@const verdict = marks[i] === 'W' ? '승리' : marks[i] === 'R' ? '반환' : '패배'}
+			{@const areaName =
+				i < 0
+					? `${index + 1}번 영역 · 미연결`
+					: `${index + 1}번 영역 · ${i + 1}번 칸 · ${d.slots[i].name || '이름 없음'}`}
 			<g
 				role="button"
 				tabindex={off ? -1 : 0}
 				aria-disabled={off}
 				aria-pressed={toggleMark && !off ? marks[i] === toggleMark : undefined}
 				aria-label={preview
-					? `영역 ${index + 1} · ${d.slots[i]?.name || '미연결'}`
+					? areaName + (toggleMark && i >= 0 ? ` · ${verdict}` : '')
 					: (d.slots[i]?.name ?? '') + ' ' + (labels[i] ?? '')}
 				onclick={() => !off && click(preview ? index : i)}
 				onkeydown={(e) => {
@@ -59,7 +68,11 @@
 				class:selected={preview && selected === index}
 				class:linked={preview && i >= 0}
 			>
-				<title>{preview ? `영역 ${index + 1}` : d.slots[i]?.name}</title>
+				<title
+					>{preview
+						? areaName + (toggleMark && i >= 0 ? ` · ${verdict}` : '')
+						: d.slots[i]?.name}</title
+				>
 				<path d={a.path} transform={a.matrix ? `matrix(${a.matrix.join(' ')})` : undefined} />
 				{#if label}<text x={a.x} y={a.y} font-size={labelSize}
 						>{marks[i] === 'W'
@@ -140,6 +153,22 @@
 	.preview g[data-mark='R'] {
 		fill: #68aeff;
 		fill-opacity: 0.55;
+	}
+	.result-preview g[data-mark='L'] {
+		fill-opacity: 0;
+	}
+	.result-preview path {
+		stroke: #fff4;
+	}
+	.result-preview g[data-mark='W'] path {
+		stroke: #31eb91;
+	}
+	.result-preview g[data-mark='R'] path {
+		stroke: #68aeff;
+	}
+	.preview g[aria-disabled='false']:is(:hover, :focus-visible) path {
+		stroke: white;
+		stroke-width: 2px;
 	}
 	text {
 		pointer-events: none;

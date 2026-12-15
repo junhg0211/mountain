@@ -94,11 +94,12 @@
 		const slots = untouchedExample ? [] : [...d.slots];
 		const existing = slots.length;
 		const names = new Set(slots.map((slot) => slot.name.trim()));
-		let nextName = 1;
 		for (const [index, area] of board.areas.entries()) {
 			if (!slots[index]) {
-				while (names.has(`영역 ${nextName}`)) nextName++;
-				const name = `영역 ${nextName++}`;
+				const base = `영역 ${index + 1}`;
+				let name = base;
+				let suffix = 2;
+				while (names.has(name)) name = `${base} (${suffix++})`;
 				names.add(name);
 				slots.push({ name, odds: '2', rules: 'L'.repeat(d.outcomes.length), color: '' });
 			}
@@ -257,8 +258,8 @@
 				>
 			</div>
 			<p class="muted">
-				보드의 칸을 누르면 선택한 판정이 적용됩니다. 같은 판정을 한 번 더 누르면 패배로 돌아갑니다.
-				같은 칸에 연결된 도형은 함께 바뀝니다.
+				초록은 승리, 파랑은 반환입니다. 칸을 누르면 선택한 판정이 적용되고, 같은 판정을 한 번 더
+				누르면 패배로 돌아갑니다. 같은 칸에 연결된 도형은 함께 바뀝니다.
 			</p>
 		{/if}
 		{#if d.image}
@@ -281,7 +282,9 @@
 					<select bind:value={selected}>
 						{#each d.areas as area, index}
 							<option value={index}
-								>{index + 1}번 · {d.slots[area.slot ?? -1]?.name || '미연결'}</option
+								>{index + 1}번 영역 · {area.slot == null
+									? '미연결'
+									: `${area.slot + 1}번 칸`}</option
 							>
 						{/each}
 					</select>
@@ -294,7 +297,7 @@
 					>
 						<option value="">연결할 칸 선택</option>
 						{#each d.slots as slot, index}
-							<option value={String(index)}>{slot.name || `베팅 칸 ${index + 1}`}</option>
+							<option value={String(index)}>{index + 1}번 칸 · {slot.name || '이름 없음'}</option>
 						{/each}
 					</select>
 				</label>
@@ -306,7 +309,9 @@
 			</div>
 			{#if linked >= 0 && d.slots[linked]}
 				<div class="form-inline">
-					<label>칸 이름<input bind:value={d.slots[linked].name} maxlength="80" /></label>
+					<label
+						>{linked + 1}번 칸 이름<input bind:value={d.slots[linked].name} maxlength="80" /></label
+					>
 					<label
 						>원금 포함 배수<input bind:value={d.slots[linked].odds} inputmode="decimal" /></label
 					>
@@ -321,7 +326,7 @@
 	{#each d.slots as s, i}
 		<div class="slot-editor body-flow">
 			<div class="form-inline">
-				<label>칸 이름<input bind:value={s.name} maxlength="80" /></label>
+				<label>{i + 1}번 칸 이름<input bind:value={s.name} maxlength="80" /></label>
 				<label>원금 포함 배수<input bind:value={s.odds} size="6" inputmode="decimal" /></label>
 				<button onclick={() => removeSlot(i)}>삭제</button>
 			</div>
