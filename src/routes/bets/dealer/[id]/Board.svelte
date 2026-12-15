@@ -17,12 +17,15 @@
 	} = $props();
 </script>
 
-<div
-	class:preview
-	style:--board-ratio={d.width / d.height}
-	style:background-image={'url("' + d.image + '")'}
->
-	<svg viewBox={'0 0 ' + d.width + ' ' + d.height} aria-label="베팅 보드">
+<div class="board-frame" class:preview>
+	<svg
+		width={d.width}
+		height={d.height}
+		viewBox={'0 0 ' + d.width + ' ' + d.height}
+		preserveAspectRatio="xMidYMid meet"
+		aria-label="베팅 보드"
+	>
+		<image href={d.image} width={d.width} height={d.height} preserveAspectRatio="xMidYMid meet" />
 		{#each d.areas as a}
 			{@const i = d.slots.findIndex((s) => s.color === a.color)}
 			{@const off = i < 0 || disabled[i]}
@@ -57,29 +60,17 @@
 </div>
 
 <style>
-	div {
-		position: relative;
-		width: 100%;
+	.board-frame {
 		min-width: 0;
-		aspect-ratio: var(--board-ratio);
-		background-size: 100% 100%;
-		background-repeat: no-repeat;
-		border-radius: 12px;
-		overflow: hidden;
-	}
-	div.preview {
-		--preview-height: min(55vh, 420px);
-		max-width: calc(var(--preview-height) * var(--board-ratio));
-		max-height: var(--preview-height);
-		justify-self: center;
-		margin-inline: auto;
 	}
 	svg {
-		position: absolute;
-		inset: 0;
 		display: block;
 		width: 100%;
-		height: 100%;
+		height: auto;
+		border-radius: 12px;
+	}
+	.preview svg {
+		max-height: min(55vh, 420px);
 	}
 	g {
 		fill: #a0efc6;
