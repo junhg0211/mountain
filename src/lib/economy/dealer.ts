@@ -26,6 +26,7 @@ export type Round = {
 	until: number;
 	reserve: string;
 	bets: Stake[];
+	recentBetRequests?: string[];
 	result: string;
 };
 export const phases = {

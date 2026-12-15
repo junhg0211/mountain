@@ -237,6 +237,7 @@ export async function dealerAction(actor: Actor, id: string, form: FormData) {
 						throw new DealerError('지원하지 않는 행동입니다.');
 				}
 			}
+			if (op === 'bet') r.recentBetRequests = [...(r.recentBetRequests ?? []), request].slice(-256);
 			await tx`UPDATE dealer_tables SET snapshot=${JSON.stringify(r)},ended=${op === 'end' ? 1 : 0} WHERE guild_id=${g} AND id=${key}`;
 		}
 		await tx`INSERT INTO dealer_events (guild_id,request_id,table_id,actor_id,sequence,operation,payload) VALUES (${g},${request},${key},${u},${r.seq},${op},${payload})`;

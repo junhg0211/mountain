@@ -145,8 +145,10 @@
 					})
 				).text()
 			);
-			if (response.type === 'failure') message = String(response.data?.message);
-			else if (response.type !== 'success') message = '처리 여부를 확인해 주세요.';
+			if (response.type === 'failure') {
+				pending = pending.filter((p) => p.key !== key);
+				message = String(response.data?.message);
+			} else if (response.type !== 'success') message = '처리 여부를 확인해 주세요.';
 			await invalidate('cbp:live');
 		} catch {
 			message = '연결이 끊겼습니다. 재시도 전 내역을 확인하세요.';
@@ -156,6 +158,7 @@
 		}
 	}
 	let lines = $derived(d ? exposures(d, r.bets) : []);
+	let reflectedBets = $derived(new Set(r?.recentBetRequests ?? []));
 	let rows = $derived.by(() =>
 		!d
 			? []
@@ -180,16 +183,24 @@
 						waiting.some((p) => !p.value) ||
 						(!undo && (!/^[1-9]\d{0,19}$/.test(chips[index]) || BigInt(chips[index]) > room));
 					const stake = total(bets);
+					const optimistic = open
+						? waiting.reduce(
+								(sum, p) => sum + (p.value && !reflectedBets.has(p.key) ? BigInt(p.value) : 0n),
+								0n
+							)
+						: 0n;
+					const boardStake = stake + optimistic;
 					return {
 						room,
 						s,
 						i,
 						mine,
+						boardMine: mine + optimistic > 0n,
 						blocked,
 						off,
 						waiting,
 						label: fmt(stake),
-						boardLabel: stake > 0n ? formatCompactWholeAmount(stake) : '',
+						boardLabel: boardStake > 0n ? formatCompactWholeAmount(boardStake) : '',
 						bets: aggregate(bets)
 					};
 				})
@@ -298,9 +309,9 @@
 						<Board
 							{d}
 							click={play}
-							labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.boardLabel))}
+							labels={rows.map((x) => (x.blocked ? '잠김' : x.boardLabel))}
 							disabled={rows.map((x) => x.off)}
-							mine={rows.map((x) => r.phase !== 'void' && x.mine > 0n)}
+							mine={rows.map((x) => r.phase !== 'void' && x.boardMine)}
 							avatars={r.phase === 'void' ? [] : rows.map((x) => slotAvatars(x.bets, x.i))}
 							{marks}
 						/>
