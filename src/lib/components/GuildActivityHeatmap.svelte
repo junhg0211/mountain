@@ -7,22 +7,18 @@
 	const weekdays = ['월', '화', '수', '목', '금', '토', '일'];
 	const hoursByHalf = [0, 12].map((start) => Array.from({ length: 12 }, (_, hour) => start + hour));
 	const minutes = [0, 30];
-	const number = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
+	const number = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 });
 	const maxScore = $derived(
 		activity?.status === 'ready'
 			? Math.max(0, ...activity.scores.flat().map((score) => score ?? 0))
 			: 0
 	);
-
-	function formatScore(score: number) {
-		return score > 0 && score < 0.01 ? '<0.01' : number.format(score);
-	}
 </script>
 
 {#if activity?.status === 'ready'}
 	<p class="description">
-		{activity.startDate} ~ {activity.endDate} · 한국시간 기준 · 요일별 30분 구간의 평균 활동 점수입니다.
-		활동이 없었던 날짜도 0점으로 포함합니다.
+		{activity.startDate} ~ {activity.endDate} · 한국시간 기준 · 요일별 30분 구간의 평균 활동 점수를 정수로
+		반올림해 표시합니다. 활동이 없었던 날짜도 0점으로 포함합니다.
 		<br />
 		메시지 1개당 1점 · 멤버별 음성 참여 {VOICE_SCORE_SECONDS}초당 1점 · 이모지 반응 1개당 {REACTION_SCORE_POINTS}점
 		<br />
@@ -35,7 +31,7 @@
 			{#each [0, 25, 50, 75, 100] as level (level)}
 				<i style:--intensity={`${level}%`}></i>
 			{/each}
-			<span>{formatScore(maxScore)}점</span>
+			<span>{number.format(maxScore)}점</span>
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable region needs keyboard focus.) -->
 		<div class="charts" role="region" aria-label="30분 단위 평균 활동 점수" tabindex="0">
@@ -72,7 +68,7 @@
 											style:--intensity={`${((score ?? 0) / maxScore) * 100}%`}
 											aria-label={score === null ? '조회 기간에 해당 요일 없음' : undefined}
 										>
-											{score === null ? '—' : formatScore(score)}
+											{score === null ? '—' : number.format(score)}
 										</td>
 									{/each}
 								{/each}
