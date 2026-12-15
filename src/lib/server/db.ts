@@ -616,7 +616,9 @@ const TABLES = [
 		amount_delta DECIMAL(30, 2) NOT NULL, reserve_before DECIMAL(30, 2) NOT NULL,
 		reserve_after DECIMAL(30, 2) NOT NULL, reason VARCHAR(500), reference_number VARCHAR(120),
 		notes VARCHAR(1000), created_by VARCHAR(255) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		transaction_id BIGINT,
 		INDEX fiat_reserve_events_guild_created_idx (guild_id, created_at),
+		CONSTRAINT fiat_reserve_event_transaction_fk FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL,
 		FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
 	)`,
 	`CREATE TABLE IF NOT EXISTS currency_redemptions (
@@ -677,6 +679,9 @@ const REPAIRS = [
 	`ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS world_lobby_channel_id VARCHAR(255)`,
 	`ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS world_spawn_x DOUBLE NOT NULL DEFAULT 20`,
 	`ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS world_spawn_y DOUBLE NOT NULL DEFAULT 15`,
+	`ALTER TABLE fiat_reserve_events ADD COLUMN IF NOT EXISTS transaction_id BIGINT`,
+	`ALTER TABLE fiat_reserve_events ADD CONSTRAINT fiat_reserve_event_transaction_fk
+		FOREIGN KEY IF NOT EXISTS fiat_reserve_event_transaction_fk (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL`,
 	`ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS fiat_economy_enabled BOOLEAN NOT NULL DEFAULT FALSE`,
 	`ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS fiat_currency_code CHAR(3) NOT NULL DEFAULT 'KRW'`,
 	`ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS exchange_rate_public BOOLEAN NOT NULL DEFAULT FALSE`,

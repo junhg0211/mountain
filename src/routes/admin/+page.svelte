@@ -100,6 +100,7 @@
 		item_use: '아이템 사용',
 		item_purchase: '아이템 구매',
 		item_sale: '아이템 판매',
+		reserve_mint: '준비금 연계 발행',
 		redemption_burn: '준비금 연계 소각'
 	};
 	function formatTime(value: string) {
@@ -170,11 +171,26 @@
 					<h4>신고 준비금 추가 및 조정</h4><p>실제 입금·지급이나 증빙은 확인하지 않고 장부 기록만 변경합니다.</p>
 					<div class="settings-grid"><label>변동액 (+/-)<input name="amount" inputmode="decimal" placeholder="10000.00 또는 -10000.00" required /></label><label>변동 사유<input name="reason" maxlength="500" required /></label><label>참조번호<input name="referenceNumber" maxlength="120" /></label><label>비고<textarea name="notes" maxlength="1000" rows="2"></textarea></label></div><button>장부상 준비금 변경</button>
 				</form>
-				<form method="POST" action={`?/redeemBurn&guild=${selectedGuild.id}`} class="reserve-burn" onsubmit={(event) => { if (!confirm('선택한 회원의 서버 화폐를 소각하고 대응하는 장부상 준비금을 차감합니다. 실제 현실 재화 지급은 Mountain 외부에서 직접 처리해야 합니다. 계속하시겠습니까?')) event.preventDefault(); }}>
-					<input type="hidden" name="guildId" value={selectedGuild.id} /><input type="hidden" name="targetId" value={target?.id || ''} />
-					<h4>준비금 연계 소각</h4><p>소각할 TOKUN과 차감할 준비금 금액을 각각 입력합니다. 화폐 소각·준비금 차감·이력 기록을 하나의 장부 거래로 처리합니다. 현실 재화 지급은 처리하지 않습니다.</p>
+				<form method="POST" action={`?/reserveMint&guild=${selectedGuild.id}`} class="reserve-currency" onsubmit={(event) => {
+					const burn = event.submitter?.getAttribute('formaction')?.startsWith('?/redeemBurn');
+					const message = burn
+						? '선택한 회원의 서버 화폐를 소각하고 장부상 준비금을 차감할까요?'
+						: '선택한 회원에게 서버 화폐를 발행하고 장부상 준비금을 추가할까요?';
+					if (!confirm(message)) event.preventDefault();
+				}}>
+					<input type="hidden" name="guildId" value={selectedGuild.id} />
+					<input type="hidden" name="targetId" value={target?.id || ''} />
+					<h4>준비금 연계 발행 및 소각</h4>
+					<p>서버 화폐와 준비금 금액을 각각 입력하세요. 두 금액을 같은 거래로 기록합니다. 실제 입금과 지급은 서버 운영자가 별도로 처리합니다.</p>
 					<label class="search">대상 사용자<input bind:value={query} oninput={schedule} autocomplete="off" placeholder="닉네임 또는 사용자 이름 검색" />{#if searching}<span class="search-state">검색 중…</span>{/if}{#if results.length}<div class="results">{#each results as member}<button type="button" onclick={() => choose(member)}><DiscordProfile name={member.username} profile={member} userId={member.id} /></button>{/each}</div>{/if}</label>
-					<label>소각할 서버 화폐 ({selectedGuild.currencyUnit})<input name="tokenAmount" inputmode="decimal" placeholder="0.01" required /></label><label>차감할 준비금 ({data.fiatEconomy?.currencyCode ?? 'KRW'})<input name="fiatAmount" inputmode="decimal" placeholder="0.01" required /></label><label>참조번호<input name="referenceNumber" maxlength="120" /></label><label>비고<textarea name="notes" maxlength="1000" rows="2"></textarea></label><button class="danger" disabled={!target || !data.fiatEconomy?.enabled}>준비금 연계 소각 확인</button>
+					<label>서버 화폐 금액 ({selectedGuild.currencyUnit})<input name="tokenAmount" inputmode="decimal" placeholder="0.01" required /></label>
+					<label>장부상 준비금 금액 ({data.fiatEconomy?.currencyCode ?? 'KRW'})<input name="fiatAmount" inputmode="decimal" placeholder="0.01" required /></label>
+					<label>참조번호<input name="referenceNumber" maxlength="120" /></label>
+					<label>비고<textarea name="notes" maxlength="1000" rows="2"></textarea></label>
+					<div class="reserve-currency-actions">
+						<button disabled={!target || !data.fiatEconomy?.enabled}>발행 및 준비금 추가</button>
+						<button class="danger" formaction={`?/redeemBurn&guild=${selectedGuild.id}`} disabled={!target || !data.fiatEconomy?.enabled}>소각 및 준비금 차감</button>
+					</div>
 				</form>
 			</section>
 			<section class="item-manager">
@@ -797,19 +813,20 @@
 	.fiat-heading h3, .fiat-economy h4 { margin: 6px 0 0; font-size: 21px; }
 	.fiat-heading b { padding: 5px 9px; color: #79dfb7; background: #153c32; border-radius: 999px; font-size: 11px; }
 	.fiat-heading b.inactive { color: #a9b1be; background: #292e37; }
-	.reserve-adjustment > p, .reserve-burn > p { color: #abb4c2; font-size: 12px; line-height: 1.6; }
+	.reserve-adjustment > p, .reserve-currency > p { color: #abb4c2; font-size: 12px; line-height: 1.6; }
 	.fiat-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0; }
 	.fiat-metrics > div { padding: 13px; background: #102a24; border: 1px solid #1f4b40; border-radius: 9px; }
 	.fiat-metrics small { display: block; color: #89a99f; font-size: 11px; }
 	.fiat-metrics strong { display: block; margin-top: 5px; font-size: 15px; font-variant-numeric: tabular-nums; }
 	.card .fiat-economy form { max-width: none; margin-top: 22px; }
-	.fiat-settings, .reserve-adjustment, .reserve-burn { padding-top: 22px; border-top: 1px solid #245047; }
+	.fiat-settings, .reserve-adjustment, .reserve-currency { padding-top: 22px; border-top: 1px solid #245047; }
 	.fiat-economy textarea { display: block; width: 100%; margin-top: 7px; resize: vertical; }
 	.fiat-toggles { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 	.fiat-toggles .toggle { min-width: 150px; }
 	.reserve-adjustment .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.reserve-burn { max-width: 620px !important; }
-	.reserve-burn .search { position: relative; }
+	.reserve-currency { max-width: 620px !important; }
+	.reserve-currency .search { position: relative; }
+	.reserve-currency-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 	.item-manager {
 		margin: 28px 0 34px;
 		padding: 24px;

@@ -24,7 +24,8 @@ export type TransactionType =
 	| 'item_use'
 	| 'item_purchase'
 	| 'item_sale'
-	| 'redemption_burn';
+	| 'redemption_burn'
+	| 'reserve_mint';
 
 export async function getOrCreateBalance(guildId: string, userId: string): Promise<string> {
 	const db = await getDB();
@@ -101,6 +102,7 @@ export async function getUserTransactions(guildId: string, userId: string, limit
 		const outgoing = String(row.sender_id || '') === userId;
 		const credit =
 			type === 'mint' ||
+			type === 'reserve_mint' ||
 			type === 'bet_payout' ||
 			type === 'bet_refund' ||
 			type === 'attendance' ||

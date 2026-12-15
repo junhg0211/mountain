@@ -595,7 +595,9 @@ CREATE TABLE IF NOT EXISTS fiat_reserve_events (
     notes VARCHAR(1000),
     created_by VARCHAR(255) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    transaction_id BIGINT,
     INDEX fiat_reserve_events_guild_created_idx (guild_id, created_at),
+    CONSTRAINT fiat_reserve_event_transaction_fk FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL,
     FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT
 );
 

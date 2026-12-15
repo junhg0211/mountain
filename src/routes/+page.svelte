@@ -89,7 +89,8 @@
 			| 'item_use'
 			| 'item_purchase'
 			| 'item_sale'
-			| 'redemption_burn';
+			| 'redemption_burn'
+			| 'reserve_mint';
 		direction: 'credit' | 'debit';
 		bettingPool: { id: string; title: string } | null;
 	}) {
@@ -106,6 +107,7 @@
 		if (transaction.type === 'item_use') return '아이템 사용 보상';
 		if (transaction.type === 'item_purchase') return '아이템 구매';
 		if (transaction.type === 'item_sale') return '아이템 판매';
+		if (transaction.type === 'reserve_mint') return '준비금 연계 발행';
 		if (transaction.type === 'redemption_burn') return '준비금 연계 소각';
 		if (transaction.type === 'bet_stake')
 			return `${legacyPool} 베팅`;

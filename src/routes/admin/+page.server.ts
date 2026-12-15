@@ -34,16 +34,19 @@ import {
 	getGuildProfiles,
 	getGuildRoles,
 	getGuildTextChannels,
+	getLiveGuildMembership,
 	removeGuildMemberRole
 } from '$lib/server/discord/users';
 import { disableRolePlan, listRolePlans, saveRolePlan } from '$lib/server/db/automatic-payments';
 import {
 	adjustReportedReserve,
+	BalanceLimitError,
+	changeReserveAndSupply,
 	FiatEconomyDisabledError,
 	getFiatEconomy,
 	InsufficientReserveError,
 	InvalidRedemptionError,
-	redeemAndBurn,
+	type ReserveCurrencyOperation,
 	setFiatEconomySettings
 } from '$lib/server/db/fiat-economy';
 import { moneyToCents, parseMoney } from '$lib/server/economy/money';
@@ -196,6 +199,58 @@ async function handleAdjustment(cookies: Cookies, request: Request, type: Balanc
 	}
 }
 
+async function handleReserveCurrency(cookies: Cookies, request: Request, operation: ReserveCurrencyOperation) {
+	const mint = operation === 'reserve_mint';
+	const user = await getSessionUser(cookies);
+	if (!user) return fail(401, { message: '로그인이 필요합니다.' });
+	const form = await request.formData();
+	const guildId = String(form.get('guildId') || '');
+	const targetId = String(form.get('targetId') || '');
+	const tokenAmount = parseMoney(String(form.get('tokenAmount') || '').trim());
+	const fiatAmount = parseMoney(String(form.get('fiatAmount') || '').trim());
+	const referenceNumber = String(form.get('referenceNumber') || '').trim();
+	const notes = String(form.get('notes') || '').trim();
+	if (!/^\d{17,20}$/.test(targetId) || !tokenAmount || !fiatAmount)
+		return fail(400, { message: '서버 구성원을 선택하고 0.01 이상의 TOKUN 금액과 준비금 금액을 입력해 주세요.' });
+	if (referenceNumber.length > 120 || notes.length > 1000)
+		return fail(400, { message: '참조번호 또는 비고가 너무 깁니다.' });
+	const db = await getDB();
+	const rows = await db`SELECT permissions FROM user_guilds WHERE user_id=${user.id} AND guild_id=${guildId} LIMIT 1`;
+	if (rows.length !== 1 || !canManageGuild(String(rows[0].permissions)))
+		return fail(403, { message: '서버 관리 권한이 필요합니다.' });
+	const membership = await getLiveGuildMembership(guildId, user.id);
+	if (!membership || (!membership.isOwner && !canManageGuild(membership.permissions)))
+		return fail(403, { message: '현재 Discord 서버 관리 권한이 필요합니다.' });
+	const member = await getGuildMember(guildId, targetId);
+	if (!member || member.user.bot) return fail(400, { message: '같은 서버의 사용자를 선택해 주세요.' });
+	await ensureUser(
+		member.user.id,
+		member.nick || member.user.global_name || member.user.username,
+		member.user.avatar || ''
+	);
+	const verb = mint ? '발행' : '소각';
+	const heading = mint ? 'Reserve-linked mint · 준비금 연계 발행' : 'Reserve-linked burn · 준비금 연계 소각';
+	try {
+		const result = await changeReserveAndSupply(operation, { guildId, userId: targetId, administratorId: user.id, tokenAmount, fiatAmount, referenceNumber, notes });
+		await sendTransactionNotification(
+			guildId,
+			`🏦 **${heading}**\n대상: <@${targetId}>\n${verb}: **${formatMoneyDisplay(tokenAmount)}**${mint ? '' : `\n장부상 준비금 차감: **${formatMoneyDisplay(result.fiatAmount)}**`}\n처리 관리자: <@${user.id}>`,
+			{ mentionUserIds: [targetId] }
+		).catch(console.error);
+		return {
+			success: true,
+			profile: discordMemberProfile(guildId, member),
+			message: `${formatMoneyDisplay(tokenAmount)}을 ${verb}하고 장부상 준비금 ${formatMoneyDisplay(result.fiatAmount)}을 ${mint ? '추가' : '차감'}했습니다. 환율: ${result.rateBefore ? formatSignificantDigits(result.rateBefore) : '산정 불가'} → ${result.rateAfter ? formatSignificantDigits(result.rateAfter) : '산정 불가'}`
+		};
+	} catch (error) {
+		if (error instanceof FiatEconomyDisabledError) return fail(400, { message: '현실화폐 연동을 먼저 활성화해 주세요.' });
+		if (error instanceof InsufficientReserveError) return fail(400, { message: '장부상 준비금이 부족합니다.' });
+		if (error instanceof BalanceLimitError) return fail(400, { message: '발행 후 잔액이 최대 보유 한도를 초과합니다.' });
+		if (error instanceof InvalidRedemptionError) return fail(400, { message: '소각할 잔액, 유통량 또는 환율이 충분하지 않습니다.' });
+		throw error;
+	}
+}
+
 export const actions: Actions = {
 	fiatSettings: async ({ cookies, request }) => {
 		const user = await getSessionUser(cookies);
@@ -249,45 +304,8 @@ export const actions: Actions = {
 			throw error;
 		}
 	},
-	redeemBurn: async ({ cookies, request }) => {
-		const user = await getSessionUser(cookies);
-		if (!user) return fail(401, { message: '로그인이 필요합니다.' });
-		const form = await request.formData();
-		const guildId = String(form.get('guildId') || '');
-		const targetId = String(form.get('targetId') || '');
-		const tokenAmount = parseMoney(String(form.get('tokenAmount') || '').trim());
-		const fiatAmount = parseMoney(String(form.get('fiatAmount') || '').trim());
-		const referenceNumber = String(form.get('referenceNumber') || '').trim();
-		const notes = String(form.get('notes') || '').trim();
-		if (!/^\d{17,20}$/.test(targetId) || !tokenAmount || !fiatAmount)
-			return fail(400, { message: '서버 구성원, 0.01 이상의 TOKUN 소각량과 준비금 차감액을 입력해 주세요.' });
-		if (referenceNumber.length > 120 || notes.length > 1000)
-			return fail(400, { message: '참조번호 또는 비고가 너무 깁니다.' });
-		const db = await getDB();
-		const rows = await db`SELECT permissions FROM user_guilds WHERE user_id=${user.id} AND guild_id=${guildId} LIMIT 1`;
-		if (rows.length !== 1 || !canManageGuild(String(rows[0].permissions)))
-			return fail(403, { message: '서버 관리 권한이 필요합니다.' });
-		const member = await getGuildMember(guildId, targetId);
-		if (!member || member.user.bot) return fail(400, { message: '같은 서버의 사용자를 선택해 주세요.' });
-		try {
-			const result = await redeemAndBurn({ guildId, userId: targetId, administratorId: user.id, tokenAmount, fiatAmount, referenceNumber, notes });
-			await sendTransactionNotification(
-				guildId,
-				`🏦 **Reserve-linked burn · 준비금 연계 소각**\n대상: <@${targetId}>\n소각: **${formatMoneyDisplay(tokenAmount)}**\n장부상 준비금 차감: **${formatMoneyDisplay(result.fiatAmount)}**\n처리 관리자: <@${user.id}>`,
-				{ mentionUserIds: [targetId] }
-			).catch(console.error);
-			return {
-				success: true,
-				profile: discordMemberProfile(guildId, member),
-				message: `${formatMoneyDisplay(tokenAmount)}을 소각하고 장부상 준비금 ${formatMoneyDisplay(result.fiatAmount)}을 차감했습니다. 환율: ${result.rateBefore ? formatSignificantDigits(result.rateBefore) : '산정 불가'} → ${result.rateAfter ? formatSignificantDigits(result.rateAfter) : '산정 불가'}`
-			};
-		} catch (error) {
-			if (error instanceof FiatEconomyDisabledError) return fail(400, { message: '현실화폐 연동을 먼저 활성화해 주세요.' });
-			if (error instanceof InsufficientReserveError) return fail(400, { message: '장부상 준비금이 부족합니다.' });
-			if (error instanceof InvalidRedemptionError) return fail(400, { message: '소각할 잔액, 유통량 또는 환율이 충분하지 않습니다.' });
-			throw error;
-		}
-	},
+	reserveMint: ({ cookies, request }) => handleReserveCurrency(cookies, request, 'reserve_mint'),
+	redeemBurn: ({ cookies, request }) => handleReserveCurrency(cookies, request, 'redemption_burn'),
 	editItem: async ({ cookies, request }) => {
 		const user = await getSessionUser(cookies);
 		if (!user) return fail(401, { message: '로그인이 필요합니다.' });

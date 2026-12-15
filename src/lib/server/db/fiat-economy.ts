@@ -1,5 +1,5 @@
 import { getDB } from '$lib/server/db';
-import { centsToMoney, moneyToCents } from '$lib/server/economy/money';
+import { centsToMoney, MAXIMUM_MONEY_INTEGER_DIGITS, moneyToCents } from '$lib/server/economy/money';
 
 export interface FiatEconomySettings {
 	enabled: boolean;
@@ -19,6 +19,7 @@ export interface FiatEconomySnapshot extends FiatEconomySettings {
 export class FiatEconomyDisabledError extends Error {}
 export class InsufficientReserveError extends Error {}
 export class InvalidRedemptionError extends Error {}
+export class BalanceLimitError extends Error {}
 
 function formatMoney(value: unknown): string {
 	const [integer, fraction = ''] = String(value ?? 0).split('.');
@@ -163,7 +164,9 @@ export async function adjustReportedReserve(input: {
 	});
 }
 
-export async function redeemAndBurn(input: {
+export type ReserveCurrencyOperation = 'reserve_mint' | 'redemption_burn';
+
+export async function changeReserveAndSupply(operation: ReserveCurrencyOperation, input: {
 	guildId: string;
 	userId: string;
 	administratorId: string;
@@ -185,38 +188,50 @@ export async function redeemAndBurn(input: {
 		const balance = moneyToCents(formatMoney(accountRows[0]?.balance));
 		const tokenAmount = moneyToCents(input.tokenAmount);
 		const fiatAmount = moneyToCents(input.fiatAmount);
-		if (balance < tokenAmount) throw new InvalidRedemptionError();
+		if (tokenAmount < 1n || fiatAmount < 1n) throw new InvalidRedemptionError();
+		const mint = operation === 'reserve_mint';
 		const supplyBefore = moneyToCents(await totalSupply(tx, input.guildId));
-		if (reserveBefore <= 0n || supplyBefore <= 0n) throw new InvalidRedemptionError();
-		if (fiatAmount < 1n) throw new InvalidRedemptionError();
-		if (reserveBefore < fiatAmount) throw new InsufficientReserveError();
-		const reserveAfter = reserveBefore - fiatAmount;
-		const supplyAfter = supplyBefore - tokenAmount;
-		const redemptionId = crypto.randomUUID();
-		await tx`UPDATE accounts SET balance=${centsToMoney(balance - tokenAmount)} WHERE guild_id=${input.guildId} AND user_id=${input.userId}`;
+		if (!mint && (balance < tokenAmount || reserveBefore <= 0n || supplyBefore < tokenAmount))
+			throw new InvalidRedemptionError();
+		if (!mint && reserveBefore < fiatAmount) throw new InsufficientReserveError();
+
+		const reserveDelta = mint ? fiatAmount : -fiatAmount;
+		const tokenDelta = mint ? tokenAmount : -tokenAmount;
+		const reserveAfter = reserveBefore + reserveDelta;
+		const supplyAfter = supplyBefore + tokenDelta;
+		const balanceAfter = balance + tokenDelta;
+		if (balanceAfter >= 10n ** BigInt(MAXIMUM_MONEY_INTEGER_DIGITS + 2)) throw new BalanceLimitError();
+		await tx`UPDATE accounts SET balance=${centsToMoney(balanceAfter)} WHERE guild_id=${input.guildId} AND user_id=${input.userId}`;
 		await tx`UPDATE fiat_reserves SET amount=${centsToMoney(reserveAfter)} WHERE guild_id=${input.guildId}`;
-		await tx`INSERT INTO transactions (guild_id, sender_id, recipient_id, amount, transaction_type) VALUES (${input.guildId}, ${input.userId}, ${null}, ${input.tokenAmount}, 'redemption_burn')`;
-		await tx`
-			INSERT INTO currency_redemptions (
-				id, guild_id, user_id, administrator_id, token_amount, fiat_amount, reserve_before, reserve_after,
-				supply_before, supply_after, reference_number, notes
-			) VALUES (
-				${redemptionId}, ${input.guildId}, ${input.userId}, ${input.administratorId}, ${input.tokenAmount}, ${centsToMoney(fiatAmount)},
-				${centsToMoney(reserveBefore)}, ${centsToMoney(reserveAfter)}, ${centsToMoney(supplyBefore)}, ${centsToMoney(supplyAfter)},
-				${input.referenceNumber || null}, ${input.notes || null}
-			)
+		const transaction = await tx`
+			INSERT INTO transactions (guild_id, sender_id, recipient_id, amount, transaction_type)
+			VALUES (${input.guildId}, ${mint ? null : input.userId}, ${mint ? input.userId : null}, ${input.tokenAmount}, ${operation})
 		`;
+		const redemptionId = mint ? null : crypto.randomUUID();
+		if (redemptionId) {
+			await tx`
+				INSERT INTO currency_redemptions (
+					id, guild_id, user_id, administrator_id, token_amount, fiat_amount, reserve_before, reserve_after,
+					supply_before, supply_after, reference_number, notes
+				) VALUES (
+					${redemptionId}, ${input.guildId}, ${input.userId}, ${input.administratorId}, ${input.tokenAmount}, ${centsToMoney(fiatAmount)},
+					${centsToMoney(reserveBefore)}, ${centsToMoney(reserveAfter)}, ${centsToMoney(supplyBefore)}, ${centsToMoney(supplyAfter)},
+					${input.referenceNumber || null}, ${input.notes || null}
+				)
+			`;
+		}
 		const reserveEvent = await tx`
 			INSERT INTO fiat_reserve_events (
-				guild_id, event_type, amount_delta, reserve_before, reserve_after, reason, reference_number, notes, created_by
+				guild_id, event_type, amount_delta, reserve_before, reserve_after, reason,
+				reference_number, notes, created_by, transaction_id
 			) VALUES (
-				${input.guildId}, 'redemption_burn', ${centsToMoney(-fiatAmount)}, ${centsToMoney(reserveBefore)}, ${centsToMoney(reserveAfter)},
-				'준비금 연계 소각', ${input.referenceNumber || null}, ${input.notes || null}, ${input.administratorId}
+				${input.guildId}, ${operation}, ${centsToMoney(reserveDelta)}, ${centsToMoney(reserveBefore)}, ${centsToMoney(reserveAfter)},
+				${mint ? '준비금 연계 발행' : '준비금 연계 소각'}, ${input.referenceNumber || null}, ${input.notes || null},
+				${input.administratorId}, ${String(transaction.lastInsertRowid)}
 			)
 		`;
-		await writeRateHistory(tx, input.guildId, centsToMoney(reserveAfter), centsToMoney(supplyAfter), 'redemption_burn', String(reserveEvent.lastInsertRowid), redemptionId);
+		await writeRateHistory(tx, input.guildId, centsToMoney(reserveAfter), centsToMoney(supplyAfter), operation, String(reserveEvent.lastInsertRowid), redemptionId);
 		return {
-			id: redemptionId,
 			fiatAmount: centsToMoney(fiatAmount),
 			reserveBefore: centsToMoney(reserveBefore),
 			reserveAfter: centsToMoney(reserveAfter),
