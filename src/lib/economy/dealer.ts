@@ -1,3 +1,4 @@
+export const MAX_DEALER_SLOTS = 256;
 export type Slot = { name: string; odds: string; rules: string; color: string };
 export type Area = {
 	color?: string;
@@ -54,7 +55,7 @@ export function valid(d: Design) {
 		new Set(d.outcomes).size === d.outcomes.length &&
 		Array.isArray(d.slots) &&
 		d.slots.length >= 1 &&
-		d.slots.length <= 128 &&
+		d.slots.length <= MAX_DEALER_SLOTS &&
 		new Set(d.slots.map((s) => s.name.trim())).size === d.slots.length &&
 		d.slots.every(
 			(s) =>

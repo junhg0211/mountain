@@ -81,37 +81,82 @@ function areaMatrix(el: Element) {
 	return matrix;
 }
 export async function layout(file: File, d: Design) {
-	if (file.size > 262144) throw Error();
+	if (file.size > 262144) throw Error('클릭 영역 SVG는 256 KiB 이하여야 합니다.');
 	const svg = readSvg(await file.text());
 	const v = svg.viewBox.baseVal;
-	if (
-		!v.width ||
-		v.x ||
-		v.y ||
-		v.width * d.height !== v.height * d.width ||
-		svg.querySelector('svg,style,use,image,text,mask,clipPath')
-	)
-		throw Error();
+	if (!v.width || !v.height || v.x || v.y)
+		throw Error('클릭 영역 SVG의 viewBox 원점은 0,0이어야 합니다.');
+	if (v.width * d.height !== v.height * d.width)
+		throw Error(
+			`클릭 영역(${v.width}×${v.height})과 배경(${d.width}×${d.height})의 비율이 달라요.`
+		);
+	if (svg.querySelector('svg,style,use,image,text,mask'))
+		throw Error('클릭 영역에는 도형과 그룹만 사용해 주세요.');
+	for (const group of svg.querySelectorAll('[clip-path]')) {
+		const reference = /^url\(#([^)]+)\)$/.exec(group.getAttribute('clip-path') ?? '');
+		const clip = reference ? svg.getElementById(reference[1]) : null;
+		const rect = clip?.firstElementChild;
+		if (
+			clip?.localName !== 'clipPath' ||
+			clip.childElementCount !== 1 ||
+			clip.getAttribute('clipPathUnits') === 'objectBoundingBox' ||
+			rect?.localName !== 'rect' ||
+			rect.hasAttribute('transform') ||
+			clip.hasAttribute('transform') ||
+			rect.hasAttribute('rx') ||
+			rect.hasAttribute('ry')
+		)
+			throw Error('클릭 영역 SVG는 전체 캔버스 크기의 사각형 클립만 지원합니다.');
+		const { a, b, c, d: sy, e, f } = areaMatrix(group);
+		const x = Number(rect.getAttribute('x'));
+		const y = Number(rect.getAttribute('y'));
+		if (
+			b !== 0 ||
+			c !== 0 ||
+			a * x + e !== 0 ||
+			sy * y + f !== 0 ||
+			a * Number(rect.getAttribute('width')) !== v.width ||
+			sy * Number(rect.getAttribute('height')) !== v.height
+		)
+			throw Error('클립 사각형이 SVG 캔버스 전체와 일치해야 합니다.');
+	}
 	const inlineFills = new Map<Element, string>();
+	const inlineStrokes = new Map<Element, string>();
 	for (const el of [svg, ...svg.querySelectorAll('[style]')]) {
 		const style = el.getAttribute('style');
 		if (!style?.trim()) continue;
 		for (const declaration of style.split(';')) {
 			const match = /^\s*fill\s*:\s*(.+?)\s*$/i.exec(declaration);
 			if (match) inlineFills.set(el, match[1].toLowerCase());
+			const stroke = /^\s*stroke\s*:\s*(.+?)\s*$/i.exec(declaration);
+			if (stroke) inlineStrokes.set(el, stroke[1].toLowerCase());
+			if (/^\s*(clip-path|mask)\s*:/i.test(declaration))
+				throw Error('클릭 영역에서 CSS 클립이나 마스크는 지원하지 않습니다.');
 			if (/^\s*transform\s*:/i.test(declaration)) throw Error();
 		}
 	}
 	const areas: Area[] = [];
 	for (const el of svg.querySelectorAll('path,rect,circle,ellipse,polygon')) {
+		if (el.closest('defs,clipPath')) continue;
 		let fill = '#000000';
+		let stroke = 'none';
 		for (let node: Element | null = el; node; node = node.parentElement) {
 			const value = inlineFills.get(node) ?? node.getAttribute('fill');
 			if (value === null) continue;
 			fill = value.trim().toLowerCase();
 			break;
 		}
-		if (fill === 'none' || fill === 'transparent') continue;
+		for (let node: Element | null = el; node; node = node.parentElement) {
+			const value = inlineStrokes.get(node) ?? node.getAttribute('stroke');
+			if (value === null) continue;
+			stroke = value.trim().toLowerCase();
+			break;
+		}
+		if (
+			(fill === 'none' || fill === 'transparent') &&
+			(stroke === 'none' || stroke === 'transparent')
+		)
+			continue;
 		const n = (key: string) => Number(el.getAttribute(key));
 		const x = n('x'),
 			y = n('y'),
@@ -161,6 +206,7 @@ export async function layout(file: File, d: Design) {
 				: [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]
 		});
 	}
-	if (!areas.length || areas.length > 512) throw Error();
+	if (!areas.length || areas.length > 512)
+		throw Error('클릭 영역은 1개 이상, 512개 이하여야 합니다.');
 	return { areas, width: v.width, height: v.height };
 }

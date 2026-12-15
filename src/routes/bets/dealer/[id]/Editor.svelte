@@ -5,7 +5,7 @@
 	const svgFile = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { areaSlot, valid, type Design } from '$lib/economy/dealer';
+	import { areaSlot, MAX_DEALER_SLOTS, valid, type Design } from '$lib/economy/dealer';
 	import { background, layout, download } from './board';
 	import Board from './Board.svelte';
 	function editableDesign(design: Design): Design {
@@ -70,8 +70,11 @@
 			} else
 				Object.assign(d, kind === 'background' ? await background(file) : await layout(file, d));
 			selected = 0;
-		} catch {
-			msg = '파일 형식, 용량, 비율 또는 SVG 도형을 확인해 주세요.';
+		} catch (error) {
+			msg =
+				error instanceof Error && error.message
+					? error.message
+					: '파일 형식, 용량, 비율 또는 SVG 도형을 확인해 주세요.';
 		}
 	}
 </script>
@@ -211,7 +214,7 @@
 		</div>
 	{/each}
 	<button
-		disabled={d.slots.length >= 128}
+		disabled={d.slots.length >= MAX_DEALER_SLOTS}
 		onclick={() =>
 			d.slots.push({ name: '', odds: '2', rules: 'L'.repeat(d.outcomes.length), color: '' })}
 		>칸 추가</button
