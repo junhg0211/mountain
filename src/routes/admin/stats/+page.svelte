@@ -63,7 +63,7 @@
 			</article>
 		</section>
 		<section class="card activity-heatmap-card" aria-labelledby="activity-heatmap-heading">
-			<h2 id="activity-heatmap-heading">요일·시간대별 활동 점수</h2>
+			<h2 id="activity-heatmap-heading">요일·시간대별 평균 활동 점수</h2>
 			<GuildActivityHeatmap activity={data.activityScores} />
 		</section>
 		<section class="card">

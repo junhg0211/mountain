@@ -149,7 +149,7 @@
 				<div class="overview-metric"><span>현재 환율</span><strong>{data.fiatEconomy?.enabled ? (data.fiatEconomy.exchangeRate ? formatSignificantDigits(data.fiatEconomy.exchangeRate) : '산정 불가') : '연동 비활성'}</strong><small>{data.fiatEconomy?.enabled && data.fiatEconomy.exchangeRate ? `${data.fiatEconomy.currencyCode}/${selectedGuild.currencyUnit}` : '장부상 준비금 ÷ 전체 유통량'}</small></div>
 			</div>
 			<section class="activity-heatmap" aria-labelledby="activity-heatmap-heading">
-				<h3 id="activity-heatmap-heading">요일·시간대별 활동 점수</h3>
+				<h3 id="activity-heatmap-heading">요일·시간대별 평균 활동 점수</h3>
 				<GuildActivityHeatmap activity={data.activityScores} />
 			</section>
 			<section class="fiat-economy">

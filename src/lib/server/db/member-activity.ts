@@ -4,6 +4,7 @@ import type { TransactionSQL } from 'bun';
 import { createHash } from 'node:crypto';
 
 const HALF_HOUR_MS = 30 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const VOICE_SCORE_MS = VOICE_SCORE_SECONDS * 1000;
 const KOREAN_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
 	timeZone: 'Asia/Seoul',
@@ -89,7 +90,7 @@ export async function getGuildActivityScores(
 ) {
 	const db = await getDB();
 	const rows = await db`
-		SELECT WEEKDAY(activity_date) AS weekday, half_hour_slot, SUM(score) AS score
+		SELECT WEEKDAY(activity_date) AS weekday, half_hour_slot, SUM(score) AS total_score
 		FROM (
 			SELECT activity_date, half_hour_slot, message_count AS score
 			FROM guild_message_activity_half_hourly
@@ -101,9 +102,21 @@ export async function getGuildActivityScores(
 		) AS activity
 		GROUP BY WEEKDAY(activity_date), half_hour_slot
 	`;
-	const scores = Array.from({ length: 7 }, () => Array<number>(48).fill(0));
+	// Use the selected Korean calendar dates, including dates with no stored activity.
+	const start = new Date(`${startDate}T00:00:00Z`);
+	const end = new Date(`${endDate}T00:00:00Z`);
+	const days = (end.getTime() - start.getTime()) / DAY_MS + 1;
+	const firstWeekday = (start.getUTCDay() + 6) % 7;
+	const fullWeeks = Math.floor(days / 7);
+	const remainingDays = days % 7;
+	const weekdayCounts = Array.from({ length: 7 }, (_, weekday) => {
+		const offset = (weekday - firstWeekday + 7) % 7;
+		return fullWeeks + Number(offset < remainingDays);
+	});
+	const scores = weekdayCounts.map((count) => Array<number | null>(48).fill(count ? 0 : null));
 	for (const row of rows) {
-		scores[Number(row.weekday)][Number(row.half_hour_slot)] = Number(row.score);
+		const weekday = Number(row.weekday);
+		scores[weekday][Number(row.half_hour_slot)] = Number(row.total_score) / weekdayCounts[weekday];
 	}
 	return { startDate, endDate, scores };
 }
