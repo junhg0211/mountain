@@ -35,6 +35,19 @@ export async function background(file: File) {
 		URL.revokeObjectURL(img.src);
 	}
 }
+function solidColor(fill: string) {
+	const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(fill);
+	if (rgb) {
+		const channels = rgb.slice(1).map(Number);
+		if (channels.some((channel) => channel > 255)) throw Error();
+		return '#' + channels.map((channel) => channel.toString(16).padStart(2, '0')).join('');
+	}
+	if (/^#[a-f0-9]{3}$/.test(fill))
+		return '#' + [...fill.slice(1)].map((channel) => channel + channel).join('');
+	if (/^#[a-f0-9]{6}$/.test(fill)) return fill;
+	throw Error();
+}
+
 export async function layout(file: File, d: Design) {
 	if (file.size > 262144) throw Error();
 	const doc = new DOMParser().parseFromString(await file.text(), 'image/svg+xml');
@@ -45,15 +58,28 @@ export async function layout(file: File, d: Design) {
 		v.x ||
 		v.y ||
 		v.width * d.height !== v.height * d.width ||
-		svg.querySelector('style,use,image,transform,text,[transform],[style],mask,clipPath')
+		svg.querySelector('style,use,image,transform,text,[transform],mask,clipPath')
 	)
 		throw Error();
+	const inlineFills = new Map<Element, string>();
+	for (const el of [svg, ...svg.querySelectorAll('[style]')]) {
+		const style = el.getAttribute('style');
+		if (!style?.trim()) continue;
+		const match = /^\s*fill\s*:\s*([^;]+?)\s*;?\s*$/i.exec(style);
+		if (!match) throw Error();
+		inlineFills.set(el, match[1].trim().toLowerCase());
+	}
 	const areas: Area[] = [];
 	for (const el of svg.querySelectorAll('path,rect,circle,ellipse,polygon')) {
-		const fill = el.closest('[fill]')?.getAttribute('fill')?.toLowerCase() ?? '#000000';
+		let fill = '#000000';
+		for (let node: Element | null = el; node; node = node.parentElement) {
+			const value = inlineFills.get(node) ?? node.getAttribute('fill');
+			if (value === null) continue;
+			fill = value.trim().toLowerCase();
+			break;
+		}
 		if (fill === 'none' || fill === 'transparent') continue;
-		const color = fill.length === 4 ? '#' + [...fill.slice(1)].map((a) => a + a).join('') : fill;
-		if (!/^#[a-f0-9]{6}$/.test(color)) throw Error();
+		const color = solidColor(fill);
 		const n = (key: string) => Number(el.getAttribute(key));
 		const x = n('x'),
 			y = n('y'),
