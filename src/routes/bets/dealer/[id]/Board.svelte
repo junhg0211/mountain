@@ -17,7 +17,11 @@
 	} = $props();
 </script>
 
-<div style:background-image={'url("' + d.image + '")'}>
+<div
+	class:preview
+	style:--board-ratio={d.width / d.height}
+	style:background-image={'url("' + d.image + '")'}
+>
 	<svg viewBox={'0 0 ' + d.width + ' ' + d.height} aria-label="베팅 보드">
 		{#each d.areas as a}
 			{@const i = d.slots.findIndex((s) => s.color === a.color)}
@@ -54,13 +58,28 @@
 
 <style>
 	div {
+		position: relative;
+		width: 100%;
+		min-width: 0;
+		aspect-ratio: var(--board-ratio);
 		background-size: 100% 100%;
+		background-repeat: no-repeat;
 		border-radius: 12px;
 		overflow: hidden;
 	}
+	div.preview {
+		--preview-height: min(55vh, 420px);
+		max-width: calc(var(--preview-height) * var(--board-ratio));
+		max-height: var(--preview-height);
+		justify-self: center;
+		margin-inline: auto;
+	}
 	svg {
+		position: absolute;
+		inset: 0;
 		display: block;
 		width: 100%;
+		height: 100%;
 	}
 	g {
 		fill: #a0efc6;
