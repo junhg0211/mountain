@@ -11,6 +11,11 @@ These rules apply to every change in this repository.
    to the task; never include unrelated changes.
 5. Report the commit hash and verification results.
 
+## UI controls
+
+- Prefer visible buttons for simple, finite choices. Indicate the active choice and let buttons wrap
+  on narrow screens. Use a dropdown only when showing every option would make the interface harder to use.
+
 ## Economy invariants
 
 - Economy data is isolated by Discord `guild_id`. Every account, balance query, transaction, and

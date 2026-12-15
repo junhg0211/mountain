@@ -273,18 +273,20 @@
 			</div>
 		{/if}
 		{#if editingResult && d.areas.length}
+			<div class="compact-flow" role="group" aria-label="편집할 결과">
+				<h3>편집할 결과</h3>
+				<div class="outcome-buttons">
+					{#each d.outcomes as name, index}
+						<button
+							type="button"
+							aria-pressed={activeOutcome === index}
+							class:button-primary={activeOutcome === index}
+							onclick={() => (outcome = index)}>{name || `결과 ${index + 1}`}</button
+						>
+					{/each}
+				</div>
+			</div>
 			<div class="form-inline">
-				<label
-					>편집할 결과
-					<select
-						value={String(activeOutcome)}
-						onchange={(event) => (outcome = Number(event.currentTarget.value))}
-					>
-						{#each d.outcomes as name, index}
-							<option value={String(index)}>{name || `결과 ${index + 1}`}</option>
-						{/each}
-					</select>
-				</label>
 				<button
 					aria-pressed={toggleMark === 'W'}
 					class:button-primary={toggleMark === 'W'}
@@ -469,6 +471,16 @@
 {/snippet}
 
 <style>
+	.outcome-buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.outcome-buttons button {
+		min-width: 42px;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
 	.bulk-editor {
 		margin-top: 12px;
 	}
