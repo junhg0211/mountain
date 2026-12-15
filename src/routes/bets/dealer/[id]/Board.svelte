@@ -44,13 +44,9 @@
 				? Boolean((toggleMark || selectedSlots) && i < 0)
 				: i < 0 || disabled[i]}
 			{@const bulkSelected = selectedSlots?.includes(i) ?? false}
-			{@const label = preview
-				? !toggleMark && selected === index
-					? String(index + 1)
-					: ''
-				: labels[i]}
 			{@const verdict = marks[i] === 'W' ? '승리' : marks[i] === 'R' ? '반환' : '패배'}
 			{@const odds = d.slots[i]?.odds}
+			{@const label = preview ? (!toggleMark && odds ? `×${odds}` : '') : labels[i]}
 			{@const areaName =
 				i < 0
 					? `${index + 1}번 영역 · 미연결`
@@ -94,8 +90,7 @@
 								? '× '
 								: marks[i] === 'R'
 									? '↩ '
-									: ''}{label}{#if preview && odds}<tspan x={a.x} dy="1.15em">×{odds}</tspan
-							>{/if}</text
+									: ''}{label}</text
 					>{/if}
 			</g>
 		{/each}
@@ -202,5 +197,11 @@
 		text-anchor: middle;
 		dominant-baseline: middle;
 		font-weight: 700;
+	}
+	.preview text {
+		opacity: 0.55;
+	}
+	.preview g:is(.selected, .bulk-selected, :hover, :focus-visible) text {
+		opacity: 1;
 	}
 </style>
