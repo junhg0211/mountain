@@ -290,11 +290,9 @@
 			<div class="betting-layout">
 				<div class="betting-main body-flow">
 					{#if board && d.image}
-						{#if r.phase !== 'void' && rows.some((x) => x.mine > 0n)}
-							<p class="muted">
-								<span class="my-stake-swatch" aria-hidden="true"></span> 내 베팅이 있는 칸
-							</p>
-						{/if}
+						<p class="muted">
+							<span class="my-stake-swatch" aria-hidden="true"></span> 내 베팅이 있는 칸
+						</p>
 						<Board
 							{d}
 							click={play}
