@@ -86,11 +86,25 @@ upgrades on the same port. Bot startup does not wait for the first website reque
 
 ## GitHub Actions deployment
 
-`.github/workflows/deploy.yml` restarts production after every push to `main`, and can also be run
-manually from **Actions → Deploy to EC2 → Run workflow**. It connects to EC2 over SSH, sends
-`Ctrl+C` (SIGINT) to the configured tmux pane, waits for the foreground Bun/Node process to exit,
-and types `launch` into the same pane. The `launch` command must already be available in that
-interactive tmux shell and must update, build, and start Mountain with `bun run start`.
+`.github/workflows/deploy.yml` deploys after every push to `main`, and can also be run manually
+from **Actions → Deploy to EC2 → Run workflow**. It uses two persistent tmux panes: a runtime pane
+that runs the only Mountain/Discord-bot process, and an otherwise-idle build pane. The workflow
+creates a separate Git worktree for the pushed commit, symlinks the primary checkout's `.env` into
+it, and runs `bun install --frozen-lockfile`, `bun run check`, and `bun run build` in the build
+pane. The runtime server remains online if any of those steps fail.
+
+After a successful build, the workflow sends SIGINT to the runtime pane, starts `bun run start`
+from the prepared worktree, and waits for its health-check URL. A failed health check restarts the
+previous release automatically. The short Discord gateway reconnection while the single bot process
+is replaced is expected; do not run `bun run start` in the build pane.
+
+Before the first deployment, create an idle second pane in the same tmux session, leave both panes
+at a shell prompt, and add its exact target as `DEPLOY_BUILD_TMUX_TARGET` (for example,
+`mountain:0.1`). Keep the running server pane as `DEPLOY_TMUX_TARGET` (for example,
+`mountain:0.0`). The primary checkout must have the `origin` remote and its production `.env` file;
+the workflow keeps built releases in a sibling directory named `<checkout>.releases`. It no longer
+uses a `launch` shell alias. If Mountain is not available at `http://127.0.0.1:3000/` from the EC2
+host, add the correct URL as the optional `DEPLOY_HEALTHCHECK_URL` secret.
 
 `bun run build` uses Bun's small heap and defaults to one Rayon worker to fit the production
 instance's memory. Set `RAYON_NUM_THREADS` to use more workers on a machine with more memory.
@@ -101,14 +115,17 @@ Create a GitHub `production` environment and add these environment secrets:
 - `DEPLOY_USER`: SSH user, such as `ubuntu`.
 - `DEPLOY_PORT`: SSH port; leave unset to use `22`.
 - `DEPLOY_TMUX_TARGET`: exact pane target such as `mountain:0.0`.
+- `DEPLOY_BUILD_TMUX_TARGET`: idle build-pane target such as `mountain:0.1`.
+- `DEPLOY_HEALTHCHECK_URL`: optional URL checked from EC2 after startup; defaults to
+  `http://127.0.0.1:3000/`.
 - `DEPLOY_SSH_KEY`: private key authorized by the EC2 user's `authorized_keys`.
 - `DEPLOY_KNOWN_HOSTS`: pinned host-key line generated from a trusted machine with
   `ssh-keyscan -H <host>` (or `ssh-keyscan -p <port> -H <host>`) and verified against the EC2 host
   fingerprint.
 
 The workflow deliberately fails instead of starting a second bot process if the existing Bun/Node
-process remains active for 20 seconds after SIGINT. Keep `launch` attached to the foreground server
-process so tmux can report its state and subsequent deployments can stop it cleanly.
+process remains active for 20 seconds after SIGINT. Keep `bun run start` attached to the foreground
+runtime pane so tmux can report its state and subsequent deployments can stop it cleanly.
 
 ## Contributor reference
 

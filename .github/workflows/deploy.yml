@@ -11,18 +11,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  restart:
-    name: Restart production tmux pane
+  deploy:
+    name: Build and switch production release
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     environment: production
     env:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
       DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
       DEPLOY_TMUX_TARGET: ${{ secrets.DEPLOY_TMUX_TARGET }}
+      DEPLOY_BUILD_TMUX_TARGET: ${{ secrets.DEPLOY_BUILD_TMUX_TARGET }}
+      DEPLOY_HEALTHCHECK_URL: ${{ secrets.DEPLOY_HEALTHCHECK_URL }}
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      DEPLOY_SHA: ${{ github.sha }}
     steps:
       - name: Validate deployment configuration
         shell: bash
@@ -31,10 +34,19 @@ jobs:
           : "${DEPLOY_HOST:?DEPLOY_HOST is required}"
           : "${DEPLOY_USER:?DEPLOY_USER is required}"
           : "${DEPLOY_TMUX_TARGET:?DEPLOY_TMUX_TARGET is required}"
+          : "${DEPLOY_BUILD_TMUX_TARGET:?DEPLOY_BUILD_TMUX_TARGET is required}"
           : "${DEPLOY_SSH_KEY:?DEPLOY_SSH_KEY is required}"
           : "${DEPLOY_KNOWN_HOSTS:?DEPLOY_KNOWN_HOSTS is required}"
           if [[ ! "$DEPLOY_TMUX_TARGET" =~ ^[A-Za-z0-9_.-]+:[0-9]+(\.[0-9]+)?$ ]]; then
             echo "DEPLOY_TMUX_TARGET must look like session:window.pane" >&2
+            exit 1
+          fi
+          if [[ ! "$DEPLOY_BUILD_TMUX_TARGET" =~ ^[A-Za-z0-9_.-]+:[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "DEPLOY_BUILD_TMUX_TARGET must look like session:window.pane" >&2
+            exit 1
+          fi
+          if [[ "$DEPLOY_BUILD_TMUX_TARGET" == "$DEPLOY_TMUX_TARGET" ]]; then
+            echo "DEPLOY_BUILD_TMUX_TARGET must be different from DEPLOY_TMUX_TARGET" >&2
             exit 1
           fi
 
@@ -47,7 +59,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/mountain_deploy ~/.ssh/known_hosts
 
-      - name: Restart Mountain with launch
+      - name: Build in staging pane and switch runtime pane
         shell: bash
         run: |
           set -euo pipefail
@@ -55,31 +67,111 @@ jobs:
           ssh -i ~/.ssh/mountain_deploy -p "$port" \
             -o BatchMode=yes -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "bash -s -- '$DEPLOY_TMUX_TARGET'" <<'REMOTE'
+            "bash -s -- $(printf '%q' "$DEPLOY_TMUX_TARGET") $(printf '%q' "$DEPLOY_BUILD_TMUX_TARGET") $(printf '%q' "$DEPLOY_SHA") $(printf '%q' "${DEPLOY_HEALTHCHECK_URL:-http://127.0.0.1:3000/}")" <<'REMOTE'
           set -euo pipefail
-          target="$1"
+          runtime_target="$1"
+          build_target="$2"
+          deploy_sha="$3"
+          healthcheck_url="$4"
 
-          tmux display-message -p -t "$target" '#{session_name}:#{window_index}.#{pane_index}' >/dev/null
-          echo "Sending SIGINT to tmux pane $target"
-          tmux send-keys -t "$target" C-c
+          tmux display-message -p -t "$runtime_target" '#{session_name}:#{window_index}.#{pane_index}' >/dev/null
+          tmux display-message -p -t "$build_target" '#{session_name}:#{window_index}.#{pane_index}' >/dev/null
 
-          for _ in $(seq 1 20); do
-            current_command="$(tmux display-message -p -t "$target" '#{pane_current_command}')"
-            if [[ "$current_command" != "bun" && "$current_command" != "node" ]]; then
+          runtime_path="$(tmux display-message -p -t "$runtime_target" '#{pane_current_path}')"
+          repo_root="$(git -C "$runtime_path" worktree list --porcelain | sed -n '1s/^worktree //p')"
+          if [[ -z "$repo_root" || ! -d "$repo_root/.git" ]]; then
+            echo "Could not find Mountain's primary checkout from $runtime_path." >&2
+            exit 1
+          fi
+
+          build_command="$(tmux display-message -p -t "$build_target" '#{pane_current_command}')"
+          if [[ "$build_command" == "bun" || "$build_command" == "node" ]]; then
+            echo "The build pane $build_target is busy running $build_command." >&2
+            exit 1
+          fi
+
+          git -C "$repo_root" fetch --no-tags origin main
+          git -C "$repo_root" cat-file -e "$deploy_sha^{commit}"
+
+          release_root="${repo_root}.releases"
+          release_id="${deploy_sha:0:12}-$(date +%Y%m%d%H%M%S)"
+          candidate="$release_root/$release_id"
+          status_file="$release_root/$release_id.build-status"
+          mkdir -p "$release_root"
+          rm -f "$status_file"
+          git -C "$repo_root" worktree add --detach "$candidate" "$deploy_sha"
+          if [[ -f "$repo_root/.env" ]]; then
+            ln -s "$repo_root/.env" "$candidate/.env"
+          fi
+
+          printf -v build_script 'set -u; status=0; cd -- %q || status=$?; if (( status == 0 )); then bun install --frozen-lockfile || status=$?; fi; if (( status == 0 )); then bun run check || status=$?; fi; if (( status == 0 )); then bun run build || status=$?; fi; printf "%%s\\n" "$status" > %q; exit "$status"' "$candidate" "$status_file"
+          printf -v quoted_build_script '%q' "$build_script"
+          echo "Building $deploy_sha in $build_target"
+          tmux send-keys -t "$build_target" -l "bash -lc $quoted_build_script"
+          tmux send-keys -t "$build_target" Enter
+
+          for _ in $(seq 1 1200); do
+            if [[ -f "$status_file" ]]; then
+              build_status="$(<"$status_file")"
               break
             fi
             sleep 1
           done
-
-          current_command="$(tmux display-message -p -t "$target" '#{pane_current_command}')"
-          if [[ "$current_command" == "bun" || "$current_command" == "node" ]]; then
-            echo "The existing server did not stop after SIGINT; launch was not started." >&2
+          if [[ "${build_status:-timed out}" != "0" ]]; then
+            echo "Candidate build failed or timed out; the running server was not changed." >&2
             exit 1
           fi
 
-          echo "Starting Mountain with launch"
-          tmux send-keys -t "$target" -l "launch"
-          tmux send-keys -t "$target" Enter
-          sleep 2
-          echo "tmux pane command: $(tmux display-message -p -t "$target" '#{pane_current_command}')"
+          previous_release="$runtime_path"
+          runtime_command="$(tmux display-message -p -t "$runtime_target" '#{pane_current_command}')"
+          if [[ "$runtime_command" == "bun" || "$runtime_command" == "node" ]]; then
+            echo "Stopping the current Mountain process in $runtime_target"
+            tmux send-keys -t "$runtime_target" C-c
+          fi
+          for _ in $(seq 1 20); do
+            runtime_command="$(tmux display-message -p -t "$runtime_target" '#{pane_current_command}')"
+            if [[ "$runtime_command" != "bun" && "$runtime_command" != "node" ]]; then
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$runtime_command" == "bun" || "$runtime_command" == "node" ]]; then
+            echo "The existing server did not stop after SIGINT; the candidate was not started." >&2
+            exit 1
+          fi
+
+          printf -v start_command 'cd -- %q && bun run start' "$candidate"
+          echo "Starting the prepared release in $runtime_target"
+          tmux send-keys -t "$runtime_target" -l "$start_command"
+          tmux send-keys -t "$runtime_target" Enter
+
+          healthy=false
+          for _ in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 2 "$healthcheck_url" >/dev/null; then
+              healthy=true
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$healthy" != true ]]; then
+            echo "Candidate did not become healthy; restoring the previous release." >&2
+            tmux send-keys -t "$runtime_target" C-c
+            for _ in $(seq 1 20); do
+              runtime_command="$(tmux display-message -p -t "$runtime_target" '#{pane_current_command}')"
+              if [[ "$runtime_command" != "bun" && "$runtime_command" != "node" ]]; then
+                break
+              fi
+              sleep 1
+            done
+            if [[ "$runtime_command" == "bun" || "$runtime_command" == "node" ]]; then
+              echo "Candidate did not stop; refusing to start a second Discord bot." >&2
+              exit 1
+            fi
+            printf -v rollback_command 'cd -- %q && bun run start' "$previous_release"
+            tmux send-keys -t "$runtime_target" -l "$rollback_command"
+            tmux send-keys -t "$runtime_target" Enter
+            exit 1
+          fi
+
+          echo "Mountain is healthy at $healthcheck_url"
           REMOTE
