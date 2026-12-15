@@ -5,7 +5,7 @@
 	const svgFile = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { areaSlot, MAX_DEALER_SLOTS, valid, type Design } from '$lib/economy/dealer';
+	import { areaSlot, MAX_DEALER_SLOTS, valid, type Design, type Slot } from '$lib/economy/dealer';
 	import { background, layout, download } from './board';
 	import Board from './Board.svelte';
 	function editableDesign(design: Design): Design {
@@ -18,6 +18,10 @@
 		};
 	}
 
+	const exampleSlots: Slot[] = [
+		{ name: '앞면', odds: '2', rules: 'WL', color: '' },
+		{ name: '뒷면', odds: '2', rules: 'LW', color: '' }
+	];
 	let { source }: { source?: Design } = $props();
 	let d = $state<Design>(
 		untrack(() =>
@@ -27,10 +31,7 @@
 						title: '',
 						manual: false,
 						outcomes: ['앞면', '뒷면'],
-						slots: [
-							{ name: '앞면', odds: '2', rules: 'WL', color: '' },
-							{ name: '뒷면', odds: '2', rules: 'LW', color: '' }
-						],
+						slots: structuredClone(exampleSlots),
 						image: '',
 						width: 0,
 						height: 0,
@@ -40,6 +41,8 @@
 	);
 	let msg = $state(''),
 		busy = $state(false);
+	let uploadNote = $state('');
+	let keepExampleSlots = $state(Boolean(untrack(() => source)));
 	let selected = $state(0);
 	let mode = $state<'slot' | 'result'>('slot');
 	let outcome = $state(0);
@@ -81,17 +84,49 @@
 	}
 	let raw = $derived(JSON.stringify(d));
 	let ok = $derived(valid(d) && new TextEncoder().encode(raw).length <= 460000);
+	async function importAreas(file: File) {
+		const board = await layout(file, d);
+		if (board.areas.length > MAX_DEALER_SLOTS)
+			throw Error(`영역마다 칸을 만들려면 SVG의 영역이 ${MAX_DEALER_SLOTS}개 이하여야 합니다.`);
+
+		const untouchedExample =
+			!keepExampleSlots && JSON.stringify(d.slots) === JSON.stringify(exampleSlots);
+		const slots = untouchedExample ? [] : [...d.slots];
+		const existing = slots.length;
+		const names = new Set(slots.map((slot) => slot.name.trim()));
+		let nextName = 1;
+		for (const [index, area] of board.areas.entries()) {
+			if (!slots[index]) {
+				while (names.has(`영역 ${nextName}`)) nextName++;
+				const name = `영역 ${nextName++}`;
+				names.add(name);
+				slots.push({ name, odds: '2', rules: 'L'.repeat(d.outcomes.length), color: '' });
+			}
+			area.slot = index;
+		}
+		Object.assign(d, board, { slots });
+		keepExampleSlots = true;
+		const extra = Math.max(0, existing - board.areas.length);
+		uploadNote = `영역 ${board.areas.length}개를 베팅 칸에 순서대로 연결했습니다.`;
+		if (extra)
+			uploadNote += ` 기존 칸 ${extra}개는 남겨 두었습니다. 연결하거나 목록에서 삭제하세요.`;
+	}
 	async function upload(file: File | undefined, kind: string) {
 		if (!file) return;
 		msg = '';
+		uploadNote = '';
 		try {
 			if (kind === 'design') {
 				if (file.size > 460000) throw Error();
 				const parsed = JSON.parse(await file.text());
 				if (!valid(parsed)) throw Error();
 				d = editableDesign(parsed);
-			} else
-				Object.assign(d, kind === 'background' ? await background(file) : await layout(file, d));
+				keepExampleSlots = true;
+			} else if (kind === 'background') {
+				Object.assign(d, await background(file));
+			} else {
+				await importAreas(file);
+			}
 			selected = 0;
 			outcome = 0;
 			mode = 'slot';
@@ -145,11 +180,13 @@
 	<div class="body-flow">
 		<div class="compact-flow">
 			<p>
-				배경과 같은 비율의 캔버스에 클릭할 도형을 그리세요. 업로드하면 각 도형에 번호가 붙습니다.
+				배경과 같은 비율의 캔버스에 클릭할 도형을 그리세요. 업로드하면 영역마다 베팅 칸을 자동
+				연결합니다.
 			</p>
 			<p class="muted">배경은 JPEG 1 MiB 또는 SVG 256 KiB · 가로 2048px 이하 · 1:1 ~ 2:1</p>
 			<p class="muted">같은 비율의 SVG 도면 · 원점 0,0</p>
 		</div>
+		{#if uploadNote}<p role="status">{uploadNote}</p>{/if}
 		<div class="form-inline">
 			<a class="quiet-link" download="background.svg" href={svgFile(sampleBackground)}
 				>배경 예제 다운로드</a
