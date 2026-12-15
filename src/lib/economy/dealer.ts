@@ -30,11 +30,10 @@ export type Round = {
 	revision?: number;
 	result: string;
 };
-export type DealerSlotUpdate = {
+export type DealerWagerUpdate = {
 	seq: number;
 	revision: number;
-	slot: number;
-	total: string;
+	slots: { slot: number; total: string }[];
 	recentBetRequests: string[];
 };
 export const phases = {
@@ -119,7 +118,7 @@ export function units(s: Slot) {
 	const [a, b = ''] = s.odds.split('.');
 	return BigInt(a + b.padEnd(2, '0'));
 }
-export function total(b: Stake[]) {
+export function total(b: Pick<Stake, 'amount'>[]) {
 	return b.reduce((n, v) => n + BigInt(v.amount), 0n);
 }
 // Round down once per player and slot, even across midnight or repeated clicks.
@@ -131,6 +130,29 @@ export function aggregate(bets: Stake[]) {
 		sums.set(k, { ...b, amount: String(BigInt(prev?.amount ?? 0) + BigInt(b.amount)) });
 	}
 	return [...sums.values()];
+}
+// Repeat the previous stake up to its original amount, without debiting it twice.
+export function repeatWagers(
+	d: Design,
+	current: Round,
+	previous: Round | undefined,
+	user: string,
+	winsOnly: boolean
+) {
+	if (previous?.phase !== 'settled' || previous.seq !== current.seq - 1) return [];
+	const marks = rules(d, previous.result);
+	const currentAmounts = new Map(
+		aggregate(current.bets.filter((bet) => bet.user === user)).map((bet) => [
+			bet.slot,
+			BigInt(bet.amount)
+		])
+	);
+	return aggregate(
+		previous.bets.filter((bet) => bet.user === user && (!winsOnly || marks[bet.slot] === 'W'))
+	).flatMap((bet) => {
+		const amount = BigInt(bet.amount) - (currentAmounts.get(bet.slot) ?? 0n);
+		return amount > 0n ? [{ slot: bet.slot, amount: String(amount) }] : [];
+	});
 }
 export function grossSlotPayout(slot: Slot, stake: bigint, mark: string) {
 	if (mark === 'W') return (stake * units(slot)) / 100n;

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
-	import type { DealerSlotUpdate } from '$lib/economy/dealer';
+	import type { DealerWagerUpdate } from '$lib/economy/dealer';
 
 	let {
 		guildId,
@@ -9,7 +9,7 @@
 	}: {
 		guildId: string | null;
 		fastFallback?: boolean;
-		onSlotUpdate?: (poolId: string, update: DealerSlotUpdate) => void;
+		onSlotUpdate?: (poolId: string, update: DealerWagerUpdate) => void;
 	} = $props();
 
 	$effect(() => {

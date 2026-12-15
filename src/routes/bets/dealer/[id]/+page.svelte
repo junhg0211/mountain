@@ -15,7 +15,8 @@
 		rules,
 		settle,
 		total,
-		type DealerSlotUpdate,
+		repeatWagers,
+		type DealerWagerUpdate,
 		type Round,
 		type Stake
 	} from '$lib/economy/dealer';
@@ -41,7 +42,8 @@
 	let pending = $state<
 		{ seq: number; slot: number; value: string; key: string; acknowledged?: boolean }[]
 	>([]);
-	let slotUpdates = $state<Record<number, DealerSlotUpdate & { tableId: string }>>({});
+	type LiveSlot = Omit<DealerWagerUpdate, 'slots'> & { tableId: string; total: string };
+	let slotUpdates = $state<Record<number, LiveSlot>>({});
 	let left = $derived(r?.until ? Math.max(0, Math.ceil((r.until - (now || data.now)) / 1000)) : 0);
 	let open = $derived(r?.phase === 'open' && (!r.until || left > 0));
 	let closed = $derived(r?.phase === 'closed' || (r?.phase === 'open' && !open));
@@ -57,6 +59,11 @@
 			? settle(d, r.bets, result)
 			: null
 	);
+	let previousRound = $derived(r && t?.history.find((round) => round.seq === r.seq - 1));
+	let previousWagers = $derived(
+		d && r ? repeatWagers(d, r, previousRound, data.userId, false) : []
+	);
+	let winningWagers = $derived(d && r ? repeatWagers(d, r, previousRound, data.userId, true) : []);
 	const fmt = (v: bigint | string) => BigInt(v).toLocaleString('ko-KR') + ' ƒ';
 	function slotAvatars(bets: Stake[], slot: number) {
 		const users = new Set<string>();
@@ -127,17 +134,25 @@
 			message = '';
 		}
 	});
-	function acceptSlotUpdate(id: string, update: DealerSlotUpdate) {
+	function acceptSlotUpdate(id: string, update: DealerWagerUpdate) {
 		if (id !== data.id || !r || update.seq !== r.seq || update.revision <= (r.revision ?? 0))
 			return;
-		const previous = slotUpdates[update.slot];
-		if (
-			previous?.tableId === id &&
-			previous.seq === update.seq &&
-			previous.revision >= update.revision
-		)
-			return;
-		slotUpdates[update.slot] = { ...update, tableId: id };
+		for (const { slot, total } of update.slots) {
+			const previous = slotUpdates[slot];
+			if (
+				previous?.tableId === id &&
+				previous.seq === update.seq &&
+				previous.revision >= update.revision
+			)
+				continue;
+			slotUpdates[slot] = {
+				tableId: id,
+				seq: update.seq,
+				revision: update.revision,
+				total,
+				recentBetRequests: update.recentBetRequests
+			};
+		}
 	}
 	async function send(op: string, value = '', slot = -1) {
 		const key = crypto.randomUUID();
@@ -169,7 +184,7 @@
 				pending = pending.filter((p) => p.key !== key);
 				message = String(response.data?.message);
 			} else if (response.type === 'success') {
-				const update = response.data?.slotUpdate as DealerSlotUpdate | undefined;
+				const update = response.data?.slotUpdate as DealerWagerUpdate | undefined;
 				if (update) acceptSlotUpdate(tableId, update);
 				const request = pending.find((p) => p.key === key);
 				if (request) request.acknowledged = true;
@@ -179,7 +194,7 @@
 			message = '연결이 끊겼습니다. 재시도 전 내역을 확인하세요.';
 		} finally {
 			pending = pending.filter((p) => p.key !== key);
-			busy = false;
+			if (slot < 0) busy = false;
 		}
 	}
 	let lines = $derived(d ? exposures(d, r.bets) : []);
@@ -292,6 +307,17 @@
 					</div>{/if}
 			</div>
 			{#if open && !owner}
+				<div class="form-inline" role="group" aria-label="직전 판 베팅 다시 걸기">
+					<button disabled={busy || undo || !previousWagers.length} onclick={() => send('rebet')}>
+						이전 베팅 불러오기{previousWagers.length ? ` · ${fmt(total(previousWagers))}` : ''}
+					</button>
+					<button
+						disabled={busy || undo || !winningWagers.length}
+						onclick={() => send('keep-winners')}
+					>
+						이긴 베팅 유지하기{winningWagers.length ? ` · ${fmt(total(winningWagers))}` : ''}
+					</button>
+				</div>
 				<div class="form-inline">
 					{#each chips as chip, i}<button
 							class:button-primary={!undo && index === i}
@@ -554,7 +580,14 @@
 								<tr>
 									<td><time datetime={event.at}>{eventTime.format(new Date(event.at))}</time></td>
 									<td>{@render playerProfile(event.user)}</td>
-									<td>{event.operation === 'bet' ? '베팅' : '베팅 취소'}</td>
+									<td
+										>{{
+											bet: '베팅',
+											undo: '베팅 취소',
+											rebet: '이전 베팅 불러오기',
+											'keep-winners': '이긴 베팅 유지'
+										}[event.operation]}</td
+									>
 									<td>{d.slots[event.slot].name}</td>
 									<td class="align-end">{fmt(event.amount)}</td>
 								</tr>
