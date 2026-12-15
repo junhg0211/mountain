@@ -1,0 +1,444 @@
+<script lang="ts">
+	import { deserialize } from '$app/forms';
+	import { invalidate } from '$app/navigation';
+	import { onMount } from 'svelte';
+	import {
+		available,
+		exposures,
+		aggregate,
+		phases,
+		risk,
+		rules,
+		settle,
+		total,
+		type Round
+	} from '$lib/economy/dealer';
+	import Live from '$lib/components/CbpLive.svelte';
+	import '$lib/components/cbp.css';
+	import Editor from './Editor.svelte';
+	import Board from './Board.svelte';
+	import { download } from './board';
+	let { data, form } = $props();
+	let t = $derived(data.table!),
+		d = $derived(t?.design),
+		r = $derived(t?.r);
+	let owner = $derived(t?.owner === data.userId);
+	let board = $state(true),
+		undo = $state(false),
+		busy = $state(false),
+		message = $state(''),
+		amount = $state(''),
+		result = $state('');
+	let chips = $state(['1', '5', '10', '50', '100']),
+		index = $state(0);
+	let now = $state(0);
+	let pending = $state<{ slot: number; value: string; key: string }[]>([]);
+	let left = $derived(r?.until ? Math.max(0, Math.ceil((r.until - (now || data.now)) / 1000)) : 0);
+	let open = $derived(r?.phase === 'open' && (!r.until || left > 0));
+	let closed = $derived(r?.phase === 'closed' || (r?.phase === 'open' && !open));
+	let active = $derived(open || closed);
+	let marks = $derived(r?.phase === 'settled' ? rules(d, r.result) : '');
+	let preview = $derived(
+		closed &&
+			owner &&
+			result &&
+			(d.manual
+				? result.length === d.slots.length && !result.includes('?')
+				: d.outcomes.includes(result))
+			? settle(d, r.bets, result)
+			: null
+	);
+	const fmt = (v: bigint | string) => BigInt(v).toLocaleString('ko-KR') + ' ƒ';
+	onMount(() => {
+		try {
+			const saved = JSON.parse(localStorage.getItem('dealer-chips') ?? 'null');
+			if (
+				Array.isArray(saved) &&
+				saved.length === 5 &&
+				saved.every((x) => /^[1-9]\d{0,19}$/.test(x))
+			)
+				chips = saved;
+		} catch {}
+		const offset = data.now - Date.now();
+		const timer = setInterval(() => (now = Date.now() + offset), 500);
+		return () => clearInterval(timer);
+	});
+	let last = $state('');
+	$effect(() => {
+		const key = data.id + ':' + r?.seq;
+		if (key !== last) {
+			last = key;
+			result = '';
+			undo = false;
+			message = '';
+		}
+	});
+	async function send(op: string, value = '', slot = -1) {
+		const key = crypto.randomUUID();
+		const body = new FormData();
+		for (const [k, v] of Object.entries({
+			op,
+			request: key,
+			seq: String(r.seq),
+			amount: value,
+			slot: String(slot),
+			result
+		}))
+			body.set(k, v);
+		if (slot >= 0) pending.push({ slot, key, value });
+		else busy = true;
+		message = '';
+		try {
+			const response = deserialize(
+				await (
+					await fetch(location.href, {
+						method: 'POST',
+						body,
+						headers: { accept: 'application/json', 'x-sveltekit-action': 'true' }
+					})
+				).text()
+			);
+			if (response.type === 'failure') message = String(response.data?.message);
+			else if (response.type !== 'success') message = '처리 여부를 확인해 주세요.';
+			await invalidate('cbp:live');
+		} catch {
+			message = '연결이 끊겼습니다. 재시도 전 내역을 확인하세요.';
+		} finally {
+			pending = pending.filter((p) => p.key !== key);
+			busy = false;
+		}
+	}
+	let lines = $derived(d ? exposures(d, r.bets) : []);
+	let rows = $derived.by(() =>
+		!d
+			? []
+			: d.slots.map((s, i) => {
+					const bets = r.bets.filter((b) => b.slot === i);
+					const mine = total(bets.filter((b) => b.user === data.userId));
+					const room = available(lines, BigInt(r.reserve), BigInt(t.balance), s, i, mine);
+					const blocked =
+						undo &&
+						mine > 0n &&
+						risk(
+							d,
+							r.bets.filter((b) => b.slot !== i || b.user !== data.userId)
+						) > BigInt(r.reserve);
+					const waiting = pending.filter((p) => p.slot === i);
+					const off =
+						!open ||
+						owner ||
+						t.ended ||
+						blocked ||
+						(undo && (!mine || waiting.length > 0)) ||
+						waiting.some((p) => !p.value) ||
+						(!undo && (!/^[1-9]\d{0,19}$/.test(chips[index]) || BigInt(chips[index]) > room));
+					return {
+						room,
+						s,
+						i,
+						mine,
+						blocked,
+						off,
+						waiting,
+						label: fmt(total(bets)),
+						bets: aggregate(bets)
+					};
+				})
+	);
+	function play(i: number) {
+		if (!rows[i]?.off) void send(undo ? 'undo' : 'bet', undo ? '' : chips[index], i);
+	}
+</script>
+
+<svelte:head><title>딜러 테이블 · Mountain</title></svelte:head>
+{#if !data.editing}<Live guildId={data.guildId} fastFallback />{/if}
+<main class="cbp page-flow">
+	<a class="back-link" href={'/bets?guild=' + data.guildId}>← 베팅 대시보드</a>
+	{#if form?.message}<p role="alert">{form.message}</p>{/if}
+	{#if data.editing}
+		<h1>딜러 테이블 개설</h1>
+		<Editor source={data.table?.design} />
+	{:else}
+		<header class="page-flow">
+			<h1>{d.title}</h1>
+			<div class="form-inline">
+				<span>딜러 {t.names[t.owner] ?? t.owner}</span>
+				<span>{d.manual ? '칸별 수동 판정' : '사전 정의 결과'}</span>
+				<a class="quiet-link" href={'/bets/dealer/new?guild=' + data.guildId + '&copy=' + data.id}
+					>설계 복사 및 수정</a
+				>
+				<button onclick={() => download(d)}>설계 다운로드</button>
+			</div>
+			<p class="muted">딜러가 결과를 결정합니다. 양측의 판별 순이익에서 15%를 소각합니다.</p>
+		</header>
+		<section class="panel page-flow">
+			<div class="section-heading">
+				<h2>{r.seq}번째 판</h2>
+				<span class="status-tag" data-status={open ? 'BETTING' : ''}
+					>{t.ended ? '게임 종료' : closed ? '베팅 마감' : phases[r.phase]}</span
+				>
+			</div>
+			{#if open && r.until}<strong>마감까지 {left}초</strong>{/if}
+			<div class="metrics">
+				<div>전체 판돈<strong>{fmt(total(r.bets))}</strong></div>
+				<div>내 잔액<strong>{fmt(t.balance)}</strong></div>
+				{#if owner}
+					<div>준비금<strong>{fmt(r.reserve)}</strong></div>
+					{#if active}<div>최대 부담<strong>{fmt(risk(d, r.bets))}</strong></div>{/if}
+				{:else}<div>
+						내 베팅<strong>{fmt(total(r.bets.filter((b) => b.user === data.userId)))}</strong>
+					</div>{/if}
+			</div>
+			{#if open && !owner}
+				<div class="form-inline">
+					{#each chips as chip, i}<button
+							class:button-primary={!undo && index === i}
+							aria-pressed={!undo && index === i}
+							onclick={() => {
+								index = i;
+								undo = false;
+							}}>{chip} ƒ</button
+						>{/each}
+					<button class:button-primary={undo} aria-pressed={undo} onclick={() => (undo = !undo)}
+						>칸 취소</button
+					>
+				</div>
+				<details>
+					<summary>금액 편집</summary>
+					<div class="form-inline">
+						{#each chips as _, i}<input
+								aria-label={'금액 ' + (i + 1)}
+								size="7"
+								inputmode="numeric"
+								maxlength="20"
+								bind:value={chips[i]}
+								onchange={() => {
+									if (!/^[1-9]\d{0,19}$/.test(chips[i])) chips[i] = '1';
+									localStorage.setItem('dealer-chips', JSON.stringify(chips));
+								}}
+							/>{/each}
+					</div>
+				</details>
+				<p>
+					{undo
+						? '칸을 누르면 내 베팅 전액을 취소합니다. 지급 보장에 필요한 베팅은 잠깁니다.'
+						: '칸을 누르면 즉시 베팅합니다. 지급 한도에 따라 취소가 제한됩니다.'}
+				</p>
+			{/if}
+			{#if message}<p role="alert" class="notice">{message}</p>{/if}
+			{#if d.image}<div class="form-inline">
+					<button class:button-primary={board} onclick={() => (board = true)}>보드</button><button
+						class:button-primary={!board}
+						onclick={() => (board = false)}>내역</button
+					>
+				</div>{/if}
+			{#if board && d.image}
+				<Board
+					{d}
+					click={play}
+					labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.label))}
+					disabled={rows.map((x) => x.off)}
+					{marks}
+				/>
+			{:else}
+				<div class="slots">
+					{#each rows as x}
+						<div>
+							<button disabled={x.off} onclick={() => play(x.i)} data-mark={marks[x.i]}>
+								<strong>{x.s.name}</strong>
+								<span>×{x.s.odds}</span>
+								<span>{x.label}</span>
+								{#if open && !owner}<span>추가 가능 {fmt(x.room)}</span>{/if}
+								{#if marks}<strong
+										>{marks[x.i] === 'W'
+											? '✓ 승리'
+											: marks[x.i] === 'R'
+												? '↩ 반환'
+												: '× 패배'}</strong
+									>{/if}
+								{#if x.blocked}취소 잠김{/if}
+							</button>
+							{#each x.bets as b}<p class="person">
+									<span>{t.names[b.user] ?? b.user}{b.user === data.userId ? ' (나)' : ''}</span>
+									<strong>{fmt(b.amount)}</strong>
+								</p>{/each}
+						</div>
+					{/each}
+				</div>
+			{/if}
+			{#each pending as p}<p role="status">
+					{d.slots[p.slot]?.name} · {p.value ? '+' + fmt(p.value) : '취소'} 처리 중
+				</p>{/each}
+			{#if !d.manual}<details>
+					<summary>배당과 판정 규칙</summary>
+					{#each d.slots as s}<h3>{s.name}</h3>
+						<p>×{s.odds}</p>
+						<p>승리 {d.outcomes.filter((_, j) => s.rules[j] === 'W').join(', ')}</p>
+						<p>
+							반환 {d.outcomes.filter((_, j) => s.rules[j] === 'R').join(', ') || '없음'}
+						</p>{/each}
+				</details>{/if}
+			{#if r.phase === 'settled'}{@render receipt(r)}{/if}
+		</section>
+		{#if !t.ended && (owner || (data.canManage && active))}
+			<section class="panel page-flow">
+				<h2>판 관리</h2>
+				{#if owner}
+					{#if open}
+						<div class="form-inline">
+							<button class="button-primary" disabled={busy} onclick={() => send('close')}
+								>베팅 마감</button
+							>
+							{#each [10, 30, 60, 180] as sec}<button
+									disabled={busy}
+									onclick={() => send('timer', String(sec))}>{sec}초 후 마감</button
+								>{/each}
+							<button disabled={busy} onclick={() => send('timer', '0')}>예약 해제</button>
+						</div>
+					{:else if closed}
+						{#if d.manual}
+							{#each d.slots as s, i}<label
+									>{s.name}<select
+										value={result[i] ?? '?'}
+										onchange={(e) => {
+											const a = result.padEnd(d.slots.length, '?');
+											result = a.slice(0, i) + e.currentTarget.value + a.slice(i + 1);
+										}}
+										><option value="?">판정 선택</option><option value="W">승리</option><option
+											value="L">패배</option
+										><option value="R">반환</option></select
+									></label
+								>{/each}
+						{:else}
+							<label
+								>결과 선택<select bind:value={result}
+									><option value="">선택</option>{#each d.outcomes as o}<option value={o}
+											>{o}</option
+										>{/each}</select
+								></label
+							>
+						{/if}
+						{#if preview}
+							<p>딜러 예상 순손익 {fmt(preview.dealer - preview.dealerBurn)}</p>
+							<p>전체 소각 예정 {fmt(preview.burn)}</p>
+							<button
+								class="button-primary"
+								disabled={busy}
+								onclick={() =>
+									confirm('선택한 결과로 정산할까요? 확정하면 변경할 수 없습니다.') &&
+									send('settle')}>결과 확정 및 정산</button
+							>
+						{/if}
+					{:else}
+						<div class="form-inline">
+							<button
+								class="button-primary"
+								disabled={busy || !BigInt(r.reserve)}
+								onclick={() => send('start')}>판 열기</button
+							>
+							<input placeholder="준비금 ƒ" inputmode="numeric" bind:value={amount} />
+							<button disabled={busy} onclick={() => send('fund', amount)}>충전</button><button
+								disabled={busy}
+								onclick={() => send('withdraw', amount)}>회수</button
+							>
+							<button
+								disabled={busy}
+								onclick={() => confirm('준비금을 회수하고 게임을 종료할까요?') && send('end')}
+								>게임 종료</button
+							>
+						</div>
+					{/if}
+				{/if}
+				{#if active}<button
+						disabled={busy}
+						onclick={() => confirm('모든 베팅을 환불할까요?') && send('void')}
+						>판 취소 및 전액 환불</button
+					>{/if}
+			</section>
+		{/if}
+		{#each t.history.filter((h) => h.seq !== r.seq) as h}<details class="panel">
+				<summary>{h.seq}번째 판 · {phases[h.phase]}</summary
+				>{#if h.phase === 'settled'}{@render receipt(h)}{/if}
+			</details>{/each}
+	{/if}
+</main>
+{#snippet receipt(h: Round)}
+	{@const s = settle(d, h.bets, h.result)}
+	{@const p = s.payouts.find((p) => p.user === data.userId)}
+	<div class="page-flow">
+		<h2>
+			{d.manual
+				? d.slots
+						.filter((_, i) => h.result[i] === 'W')
+						.map((s) => s.name)
+						.join(', ') || '승리 칸 없음'
+				: h.result}
+		</h2>
+		{#if p || owner}
+			<strong class="profit">내 순손익 {fmt(p ? p.net - p.stake : s.dealer - s.dealerBurn)}</strong>
+			{#if p}<p>지급액 {fmt(p.net)}</p>{/if}
+			<p>내 소각액 {fmt(p?.burn ?? s.dealerBurn)}</p>
+		{/if}
+		<strong class="burn"
+			><svg
+				width="18"
+				height="20"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				aria-hidden="true"
+				><path d="M12 2C15 9 22 10 20 16A8 8 0 0 1 4 14Q4 10 8 7L9 11Q13 8 12 2Z" /></svg
+			>
+			전체 소각액 {fmt(s.burn)}</strong
+		>
+	</div>
+{/snippet}
+
+<style>
+	.metrics,
+	.slots {
+		display: grid;
+		gap: 16px;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+	}
+	.metrics strong,
+	.slots button {
+		display: grid;
+		overflow-wrap: anywhere;
+	}
+	.slots button {
+		width: 100%;
+		gap: 5px;
+		padding: 16px;
+		height: auto;
+	}
+	.slots button:disabled {
+		opacity: 0.8;
+	}
+	.person {
+		display: flex;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		overflow-wrap: anywhere;
+	}
+	.profit {
+		font-size: 1.5rem;
+	}
+	.burn {
+		color: #ffc28a;
+	}
+	.burn svg {
+		vertical-align: middle;
+	}
+	button[data-mark='W'] {
+		color: var(--accent);
+		border-color: currentColor;
+	}
+	button[data-mark='L'] {
+		color: var(--danger);
+	}
+	button[data-mark='R'] {
+		color: #94cafa;
+	}
+</style>

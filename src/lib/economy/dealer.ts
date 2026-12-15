@@ -1,0 +1,174 @@
+export type Slot = { name: string; odds: string; rules: string; color: string };
+export type Area = { color: string; path: string; x: number; y: number };
+export type Design = {
+	title: string;
+	manual: boolean;
+	outcomes: string[];
+	slots: Slot[];
+	image: string;
+	width: number;
+	height: number;
+	areas: Area[];
+};
+export type Stake = { user: string; slot: number; amount: string; date: string };
+export type Round = {
+	seq: number;
+	phase: 'ready' | 'open' | 'closed' | 'settled' | 'void';
+	until: number;
+	reserve: string;
+	bets: Stake[];
+	result: string;
+};
+export const phases = {
+	ready: '대기',
+	open: '베팅 중',
+	closed: '베팅 마감',
+	settled: '정산 완료',
+	void: '판 취소'
+};
+export function initial(): Round {
+	return { seq: 0, phase: 'ready', until: 0, reserve: '0', bets: [], result: '' };
+}
+export function valid(d: Design) {
+	const label = (v: string) => typeof v === 'string' && v.trim() && v.length <= 80;
+	const color = (v: string) => typeof v === 'string' && /^#[\da-f]{6}$/.test(v);
+	return (
+		label(d.title) &&
+		typeof d.manual === 'boolean' &&
+		Array.isArray(d.outcomes) &&
+		d.outcomes.length <= 128 &&
+		(d.manual || d.outcomes.length >= 2) &&
+		d.outcomes.every(label) &&
+		new Set(d.outcomes).size === d.outcomes.length &&
+		Array.isArray(d.slots) &&
+		d.slots.length >= 1 &&
+		d.slots.length <= 128 &&
+		new Set(d.slots.map((s) => s.name.trim())).size === d.slots.length &&
+		d.slots.every(
+			(s) =>
+				label(s.name) &&
+				typeof s.odds === 'string' &&
+				/^[1-9]\d{0,4}(\.\d{1,2})?$/.test(s.odds) &&
+				typeof s.rules === 'string' &&
+				/^[WLR]*$/.test(s.rules) &&
+				(d.manual || (s.rules.length === d.outcomes.length && s.rules.includes('W'))) &&
+				typeof s.color === 'string'
+		) &&
+		typeof d.image === 'string' &&
+		Array.isArray(d.areas) &&
+		((!d.image && !d.areas.length) ||
+			(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(d.image) &&
+				Number.isInteger(d.width) &&
+				Number.isInteger(d.height) &&
+				d.height > 0 &&
+				d.width >= d.height &&
+				d.width <= 2 * d.height &&
+				d.width <= 2048 &&
+				d.areas.length <= 512 &&
+				d.areas.every(
+					(a) =>
+						color(a.color) &&
+						typeof a.path === 'string' &&
+						a.path.length <= 16000 &&
+						/^[Mm][MmLlHhVvZzCcSsQqTtAa0-9., +Ee-]+$/.test(a.path) &&
+						Number.isFinite(a.x) &&
+						Number.isFinite(a.y) &&
+						d.slots.some((s) => s.color === a.color)
+				) &&
+				new Set(d.slots.map((s) => s.color)).size === d.slots.length &&
+				d.slots.every((s) => d.areas.some((a) => s.color === a.color))))
+	);
+}
+export function rules(d: Design, result: string) {
+	return d.manual ? result : d.slots.map((s) => s.rules[d.outcomes.indexOf(result)]).join('');
+}
+export function choices(d: Design) {
+	return d.manual ? ['W'.repeat(d.slots.length)] : d.outcomes;
+}
+export function units(s: Slot) {
+	const [a, b = ''] = s.odds.split('.');
+	return BigInt(a + b.padEnd(2, '0'));
+}
+export function total(b: Stake[]) {
+	return b.reduce((n, v) => n + BigInt(v.amount), 0n);
+}
+// Round down once per player and slot, even across midnight or repeated clicks.
+export function aggregate(bets: Stake[]) {
+	const sums = new Map<string, Stake>();
+	for (const b of bets) {
+		const k = b.user + ':' + b.slot;
+		const prev = sums.get(k);
+		sums.set(k, { ...b, amount: String(BigInt(prev?.amount ?? 0) + BigInt(b.amount)) });
+	}
+	return [...sums.values()];
+}
+export function settle(d: Design, bets: Stake[], result: string) {
+	const marks = rules(d, result);
+	const players = new Map<string, { stake: bigint; gross: bigint }>();
+	let dealer = 0n;
+	for (const b of aggregate(bets)) {
+		const amount = BigInt(b.amount);
+		const gross =
+			marks[b.slot] === 'W'
+				? (amount * units(d.slots[b.slot])) / 100n
+				: marks[b.slot] === 'R'
+					? amount
+					: 0n;
+		const p = players.get(b.user) ?? { stake: 0n, gross: 0n };
+		p.stake += amount;
+		p.gross += gross;
+		players.set(b.user, p);
+		dealer += amount - gross;
+	}
+	const fee = (profit: bigint) => (profit > 0n ? (profit * 15n) / 100n : 0n);
+	const payouts = [...players].map(([user, p]) => {
+		const burn = fee(p.gross - p.stake);
+		return { user, ...p, burn, net: p.gross - burn };
+	});
+	return {
+		payouts,
+		dealer,
+		dealerBurn: fee(dealer),
+		burn: payouts.reduce((sum, p) => sum + p.burn, fee(dealer))
+	};
+}
+export function exposures(d: Design, bets: Stake[]) {
+	const win = d.slots.map(() => 0n),
+		stake = d.slots.map(() => 0n);
+	for (const b of aggregate(bets)) {
+		stake[b.slot] += BigInt(b.amount);
+		win[b.slot] += (BigInt(b.amount) * units(d.slots[b.slot])) / 100n;
+	}
+	const escrow = total(bets);
+	return choices(d).map((r) => {
+		const marks = rules(d, r);
+		const loss =
+			win.reduce(
+				(sum, w, i) => sum + (marks[i] === 'W' ? w : marks[i] === 'R' ? stake[i] : 0n),
+				0n
+			) - escrow;
+		return { marks, loss };
+	});
+}
+export function risk(d: Design, bets: Stake[]) {
+	return exposures(d, bets).reduce((max, x) => (x.loss > max ? x.loss : max), 0n);
+}
+// Only winning outcomes can increase liability. Account for the fractional
+// remainder of this player's existing wager before rounding the combined payout.
+export function available(
+	lines: ReturnType<typeof exposures>,
+	reserve: bigint,
+	wallet: bigint,
+	slot: Slot,
+	i: number,
+	mine: bigint
+) {
+	const extra = units(slot) - 100n;
+	if (!extra) return wallet;
+	const remainder = (mine * extra) % 100n;
+	return lines.reduce((limit, { marks, loss }) => {
+		if (marks[i] !== 'W') return limit;
+		const room = ((reserve - loss) * 100n + 99n - remainder) / extra;
+		return room < limit ? room : limit;
+	}, wallet);
+}

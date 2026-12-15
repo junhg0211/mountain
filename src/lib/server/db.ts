@@ -1,7 +1,7 @@
 import { TURN_TIMEOUT_SECONDS } from './betting/turn-policy';
 import { SQL } from 'bun';
 import dotenv from 'dotenv';
-import { CBP_TABLES } from './db/cbp-schema';
+import { CBP_TABLES, DEALER_TABLES } from './db/cbp-schema';
 
 dotenv.config();
 
@@ -809,7 +809,7 @@ async function initializeDatabase(): Promise<SQL> {
 			await connection`SELECT 1 FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=${databaseName} AND TRIGGER_NAME='accounts_lottery_fund_guard'`;
 		if (!guards.length) await connection.unsafe(LOTTERY_ACCOUNT_GUARD);
 		for (const statement of REPAIRS) await connection.unsafe(statement);
-		for (const statement of CBP_TABLES) await connection.unsafe(statement);
+		for (const statement of [...CBP_TABLES, ...DEALER_TABLES]) await connection.unsafe(statement);
 		await connection.unsafe(
 			'ALTER TABLE cbp_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP NULL, ADD COLUMN IF NOT EXISTS notification_channel_id VARCHAR(20), ADD COLUMN IF NOT EXISTS notification_message_id VARCHAR(20)'
 		);

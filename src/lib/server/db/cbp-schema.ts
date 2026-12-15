@@ -1,3 +1,29 @@
+export const DEALER_TABLES = [
+	`CREATE TABLE IF NOT EXISTS dealer_tables (
+ guild_id VARCHAR(255) NOT NULL,
+ id CHAR(36) NOT NULL,
+ owner_id VARCHAR(255) NOT NULL,
+ title VARCHAR(80) NOT NULL,
+ design MEDIUMTEXT NOT NULL,
+ snapshot MEDIUMTEXT NOT NULL,
+ ended BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ PRIMARY KEY (guild_id,id),
+ INDEX dealer_list (guild_id,ended,created_at)
+) ENGINE=InnoDB`,
+	`CREATE TABLE IF NOT EXISTS dealer_events (
+ guild_id VARCHAR(255) NOT NULL,
+ request_id CHAR(36) NOT NULL,
+ table_id CHAR(36) NOT NULL,
+ actor_id VARCHAR(255) NOT NULL,
+ sequence INT UNSIGNED NOT NULL,
+ operation VARCHAR(20) NOT NULL,
+ payload MEDIUMTEXT NOT NULL,
+ created_at TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6),
+ PRIMARY KEY (guild_id,request_id),
+ INDEX dealer_history (guild_id,table_id,operation,sequence)
+) ENGINE=InnoDB;`
+];
 export const CBP_TABLES = [
 	`CREATE TABLE IF NOT EXISTS fluer_policy (
 		guild_id VARCHAR(255) PRIMARY KEY,

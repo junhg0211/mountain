@@ -1,0 +1,10 @@
+{
+"title":"동전 던지기",
+"manual":false,
+"outcomes":["앞면","뒷면","무효"],
+"slots":[
+{"name":"앞면","odds":"2","rules":"WLR","color":"#ff0000"},
+{"name":"뒷면","odds":"2","rules":"LWR","color":"#0000ff"}
+],
+"width":0,"height":0,"image":"","areas":[]
+}

@@ -1,3 +1,4 @@
+import { dealerAction } from './dealer';
 import type { Reservation } from '../../economy/betting-reservations';
 import { afterAll, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { closeDB, getDB } from '../db';
@@ -29,6 +30,57 @@ import {
 import { readDailyWager, readRound, type RoundKey } from './storage';
 
 const integration = process.env.RUN_CBP_DB_TESTS === '1' ? test : test.skip;
+
+integration('dealer collateral, conditional refunds, retries, net burns and closure', async () => {
+	const {
+		db,
+		guildId,
+		actors: [owner, a, b]
+	} = await fixture();
+	for (const actor of [owner, a, b]) await adjustFluer(guildId, actor.userId, owner.userId, 3000n);
+	let id = 'new';
+	const act = (actor: Actor, op: string, amount = '', slot = 0, request = crypto.randomUUID()) => {
+		const form = new FormData();
+		const design = {
+			title: 'coin',
+			manual: false,
+			outcomes: ['A', 'B'],
+			slots: ['WL', 'LW'].map((rules, i) => ({ name: String(i), rules, odds: '2', color: '' })),
+			image: '',
+			areas: []
+		};
+		for (const [k, v] of Object.entries({
+			op,
+			request,
+			amount,
+			slot: String(slot),
+			seq: op === 'start' ? '0' : '1',
+			design: JSON.stringify(design),
+			result: 'A'
+		}))
+			form.set(k, v);
+		return dealerAction(actor, id, form);
+	};
+	id = await act(owner, 'create', '1000');
+	await act(owner, 'start');
+	const key = crypto.randomUUID();
+	await Promise.all([act(a, 'bet', '1000', 0, key), act(a, 'bet', '1000', 0, key)]);
+	await act(b, 'bet', '1000', 1);
+	await act(a, 'bet', '1000');
+	await expect(act(b, 'undo', '', 1)).rejects.toThrow('지급 보장');
+	await act(a, 'undo');
+	expect(await readWallet(db, guildId, a.userId)).toBe(3000n);
+	await act(a, 'bet', '500');
+	await act(owner, 'close');
+	await expect(act(a, 'undo')).rejects.toThrow();
+	await act(owner, 'settle');
+	await expect(act(owner, 'settle')).rejects.toThrow();
+	await act(owner, 'end');
+	expect(await readWallet(db, guildId, a.userId)).toBe(3425n);
+	expect(await readWallet(db, guildId, b.userId)).toBe(2000n);
+	expect(await readWallet(db, guildId, owner.userId)).toBe(3425n);
+	expect((await readPolicy(db, guildId)).totalBurned).toBe(150n);
+});
 
 afterAll(closeDB);
 

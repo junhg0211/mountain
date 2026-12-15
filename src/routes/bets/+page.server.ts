@@ -1,3 +1,4 @@
+import { dealerList } from '$lib/server/betting/dealer';
 import { getCurrencyUnit } from '$lib/server/db/guild-settings';
 import { isDiscordGuildUnavailable } from '$lib/server/discord/guild-lookups';
 import { transferFluer } from '$lib/server/economy/fluer/transfer';
@@ -51,6 +52,7 @@ export const load: PageServerLoad = async ({ cookies, url, depends, setHeaders }
 			guildId,
 			guilds,
 			sessions,
+			dealers: await dealerList(guildId),
 			pastSessions,
 			personal,
 			maintenance: false,

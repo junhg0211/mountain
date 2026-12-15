@@ -70,7 +70,15 @@ export async function moveFluer(
 	guildId: string,
 	userId: string,
 	delta: bigint,
-	type: 'PURCHASE' | 'WAGER' | 'PAYOUT' | 'REFUND' | 'ADMIN_ADJUSTMENT' | 'TRANSFER',
+	type:
+		| 'PURCHASE'
+		| 'WAGER'
+		| 'PAYOUT'
+		| 'REFUND'
+		| 'ADMIN_ADJUSTMENT'
+		| 'TRANSFER'
+		| 'TABLE_FUND'
+		| 'TABLE_RETURN',
 	referenceId: string,
 	tokunTransactionId: string | null = null
 ) {

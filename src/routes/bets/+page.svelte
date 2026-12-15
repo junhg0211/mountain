@@ -180,7 +180,11 @@
 
 		<section class="game-list" aria-labelledby="games-title">
 			<div class="section-heading">
-				<h2 id="games-title">게임 목록 <span class="game-count">{data.sessions.length}</span></h2>
+				<h2 id="games-title">
+					게임 목록 <span class="game-count"
+						>{data.sessions.length + (data.dealers?.filter((t) => !t.ended).length ?? 0)}</span
+					>
+				</h2>
 				{#if !data.maintenance}
 					<form
 						method="POST"
@@ -197,18 +201,30 @@
 							placeholder="새 게임 이름"
 							required
 						/>
-						<button class="button-primary" disabled={pending}>게임 개설</button>
+						<button class="button-primary" disabled={pending}>CBP 개설</button>
+						<a class="quiet-link" href={`/bets/dealer/new?guild=${data.guildId}`}
+							>딜러 테이블 개설</a
+						>
 					</form>
 				{/if}
 			</div>
 			{#if data.maintenance}
 				<p class="notice" role="status">기존 TOKUN 판돈을 이전하는 중입니다.</p>
-			{:else if !data.sessions.length}
+			{:else if !data.sessions.length && !data.dealers?.some((t) => !t.ended)}
 				<div class="panel empty">
 					<p>아직 개설된 게임이 없습니다.</p>
 				</div>
 			{:else}
 				<div class="game-grid">
+					{#each data.dealers?.filter((t) => !t.ended) ?? [] as t}
+						<a class="panel game-card" href={`/bets/dealer/${t.id}?guild=${data.guildId}`}>
+							<div class="section-heading">
+								<span class="status-tag">{t.status}</span>{t.seq}번째 판
+							</div>
+							<h3>{t.title}</h3>
+							<span class="muted">딜러 테이블</span></a
+						>
+					{/each}
 					{#each data.sessions as session (session.id)}
 						<a class="panel game-card" href={`/bets/${session.id}?guild=${data.guildId}`}>
 							<div class="section-heading">
@@ -219,7 +235,13 @@
 							</div>
 							<div class="compact-flow">
 								<h3>{session.title}</h3>
-								<p class="muted">개설자 <DiscordProfile name={session.ownerName} profile={session.ownerProfile} userId={session.ownerId} /></p>
+								<p class="muted">
+									개설자 <DiscordProfile
+										name={session.ownerName}
+										profile={session.ownerProfile}
+										userId={session.ownerId}
+									/>
+								</p>
 							</div>
 							<dl class="compact-metrics card-pot">
 								<div>
@@ -260,6 +282,11 @@
 			{@const past = data.pastSessions}
 			<section class="game-list" aria-labelledby="past-games-title">
 				<h2 id="past-games-title">과거 게임들</h2>
+				{#each data.dealers?.filter((t) => t.ended) ?? [] as t}
+					<a class="quiet-link" href={`/bets/dealer/${t.id}?guild=${data.guildId}`}
+						>{t.title} · 딜러 테이블</a
+					>
+				{/each}
 				{#if past.games.length}
 					<div class="game-grid">
 						{#each past.games as game (game.id)}
@@ -272,7 +299,13 @@
 								</div>
 								<div class="compact-flow">
 									<h3>{game.title}</h3>
-									<p class="muted">개설자 <DiscordProfile name={game.ownerName} profile={game.ownerProfile} userId={game.ownerId} /></p>
+									<p class="muted">
+										개설자 <DiscordProfile
+											name={game.ownerName}
+											profile={game.ownerProfile}
+											userId={game.ownerId}
+										/>
+									</p>
 								</div>
 								<footer class="card-meta">
 									<span class="muted">총 {game.roundCount}판</span>
