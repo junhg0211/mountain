@@ -5,6 +5,7 @@
 		click,
 		labels = [],
 		disabled = [],
+		mine = [],
 		marks = '',
 		preview = false,
 		selected = -1,
@@ -15,6 +16,7 @@
 		click: (i: number) => void;
 		labels?: string[];
 		disabled?: boolean[];
+		mine?: boolean[];
 		marks?: string;
 		preview?: boolean;
 		selected?: number;
@@ -64,7 +66,7 @@
 							: undefined}
 				aria-label={preview
 					? areaName + (toggleMark && i >= 0 ? ` · ${verdict}` : '')
-					: (d.slots[i]?.name ?? '') + ' ' + (labels[i] ?? '')}
+					: (d.slots[i]?.name ?? '') + ' ' + (labels[i] ?? '') + (mine[i] ? ' · 내 베팅 있음' : '')}
 				onclick={() => !off && click(preview ? index : i)}
 				onkeydown={(e) => {
 					if (!off && (e.key === 'Enter' || e.key === ' ')) {
@@ -75,12 +77,13 @@
 				data-mark={marks[i]}
 				class:selected={preview && selected === index}
 				class:linked={preview && i >= 0}
+				class:my-stake={!preview && mine[i]}
 				class:bulk-selected={preview && bulkSelected}
 			>
 				<title
 					>{preview
 						? areaName + (toggleMark && i >= 0 ? ` · ${verdict}` : '')
-						: d.slots[i]?.name}</title
+						: (d.slots[i]?.name ?? '') + (mine[i] ? ' · 내 베팅 있음' : '')}</title
 				>
 				<path d={a.path} transform={a.matrix ? `matrix(${a.matrix.join(' ')})` : undefined} />
 				{#if label}<text x={a.x} y={a.y} font-size={labelSize}
@@ -141,6 +144,14 @@
 	}
 	g[aria-disabled='false']:is(:hover, :focus) {
 		fill-opacity: 0.48;
+	}
+	g.my-stake:not([data-mark='W'], [data-mark='L'], [data-mark='R']) {
+		fill: #9255d7;
+		fill-opacity: 0.56;
+	}
+	g.my-stake path {
+		stroke: #f7df9e;
+		stroke-width: 2px;
 	}
 	.preview g {
 		fill-opacity: 0.28;

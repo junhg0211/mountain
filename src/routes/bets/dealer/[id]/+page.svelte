@@ -244,18 +244,29 @@
 					>
 				</div>{/if}
 			{#if board && d.image}
+				{#if r.phase !== 'void' && rows.some((x) => x.mine > 0n)}
+					<p class="muted">
+						<span class="my-stake-swatch" aria-hidden="true"></span> 내 베팅이 있는 칸
+					</p>
+				{/if}
 				<Board
 					{d}
 					click={play}
 					labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.boardLabel))}
 					disabled={rows.map((x) => x.off)}
+					mine={rows.map((x) => r.phase !== 'void' && x.mine > 0n)}
 					{marks}
 				/>
 			{:else}
 				<div class="slots">
 					{#each rows as x}
 						<div>
-							<button disabled={x.off} onclick={() => play(x.i)} data-mark={marks[x.i]}>
+							<button
+								disabled={x.off}
+								onclick={() => play(x.i)}
+								data-mark={marks[x.i]}
+								class:my-stake={r.phase !== 'void' && x.mine > 0n}
+							>
 								<strong>{x.s.name}</strong>
 								<span>×{x.s.odds}</span>
 								<strong class="slot-total">{x.label}</strong>
@@ -437,6 +448,20 @@
 {/snippet}
 
 <style>
+	.my-stake-swatch {
+		display: inline-block;
+		width: 0.9em;
+		height: 0.9em;
+		background: #9255d7;
+		border: 2px solid #f7df9e;
+		border-radius: 3px;
+		vertical-align: -0.08em;
+	}
+	.dealer .slots button.my-stake {
+		background: color-mix(in srgb, #9255d7 33%, var(--surface));
+		box-shadow: inset 0 0 0 1px #f7df9e;
+		opacity: 1;
+	}
 	.rules-table {
 		overflow-x: auto;
 	}
