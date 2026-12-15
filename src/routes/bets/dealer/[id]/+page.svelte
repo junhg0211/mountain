@@ -564,14 +564,16 @@
 							<th scope="col" class="align-end">{settlement ? '지급액 (소각 전)' : '환불액'}</th>
 						</tr></thead
 					>
-					<tbody>
-						{#each players as [user, bets] (user)}
-							{#each bets as bet (bet.slot)}
+					{#each players as [user, bets] (user)}
+						<tbody>
+							{#each bets as bet, index (bet.slot)}
 								{@const slot = d.slots[bet.slot]}
 								{@const mark = outcomes[bet.slot]}
 								{@const amount = BigInt(bet.amount)}
 								<tr>
-									<th scope="row">{@render playerProfile(user)}</th>
+									{#if index === 0}
+										<th scope="rowgroup" rowspan={bets.length}>{@render playerProfile(user)}</th>
+									{/if}
 									<td>{slot.name}</td>
 									<td class="align-end amount">×{slot.odds}</td>
 									<td class="align-end amount">{fmt(amount)}</td>
@@ -589,8 +591,8 @@
 									>
 								</tr>
 							{/each}
-						{/each}
-					</tbody>
+						</tbody>
+					{/each}
 				</table>
 			</div>
 			<h3>참가자별 합계</h3>
