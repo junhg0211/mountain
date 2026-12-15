@@ -3,6 +3,8 @@
 </script>
 
 <script lang="ts">
+	import { onDestroy, untrack } from 'svelte';
+
 	let {
 		guildId,
 		name,
@@ -22,23 +24,26 @@
 	let timer: ReturnType<typeof setTimeout>;
 	let request: AbortController | undefined;
 
-	$effect(() => {
-		if (guildId) {
-			query = '';
-			selected = null;
-			results = [];
-			searching = false;
-			notice = '';
-		}
-		return () => {
-			clearTimeout(timer);
-			request?.abort();
-		};
-	});
+	let previousGuild: string | undefined;
 
-	function scheduleSearch(value: string) {
+	function cancelSearch() {
 		clearTimeout(timer);
 		request?.abort();
+	}
+
+	$effect(() => {
+		const server = guildId;
+		// Live updates can replace page data while keeping the same guild.
+		if (previousGuild !== undefined && previousGuild !== server) {
+			untrack(() => scheduleSearch(''));
+		}
+		previousGuild = server;
+	});
+
+	onDestroy(cancelSearch);
+
+	function scheduleSearch(value: string) {
+		cancelSearch();
 		selected = null;
 		query = value;
 		results = [];
@@ -72,8 +77,7 @@
 	}
 
 	function choose(member: GuildMemberChoice) {
-		clearTimeout(timer);
-		request?.abort();
+		cancelSearch();
 		selected = member;
 		query = member.username;
 		results = [];
