@@ -63,7 +63,9 @@ export function valid(d: Design) {
 		typeof d.image === 'string' &&
 		Array.isArray(d.areas) &&
 		((!d.image && !d.areas.length) ||
-			(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(d.image) &&
+			((/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(d.image) ||
+				(d.image.length <= 349554 &&
+					/^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/.test(d.image))) &&
 				Number.isInteger(d.width) &&
 				Number.isInteger(d.height) &&
 				d.height > 0 &&

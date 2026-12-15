@@ -15,12 +15,18 @@
 		marks?: string;
 		preview?: boolean;
 	} = $props();
+	let renderedWidth = $state(0);
+	let renderedHeight = $state(0);
+	const scale = $derived(Math.min(renderedWidth / d.width, renderedHeight / d.height));
+	const labelSize = $derived(scale > 0 ? Math.max(d.width / 60, 14 / scale) : d.width / 60);
 </script>
 
 <div class="board-frame" class:preview>
 	<svg
 		width={d.width}
 		height={d.height}
+		bind:clientWidth={renderedWidth}
+		bind:clientHeight={renderedHeight}
 		viewBox={'0 0 ' + d.width + ' ' + d.height}
 		preserveAspectRatio="xMidYMid meet"
 		aria-label="베팅 보드"
@@ -49,7 +55,7 @@
 					transform={a.matrix ? `matrix(${a.matrix.join(' ')})` : undefined}
 					style:fill={preview ? a.color : undefined}
 				/>
-				<text x={a.x} y={a.y} font-size={d.width / 60}
+				<text x={a.x} y={a.y} font-size={labelSize}
 					>{marks[i] === 'W'
 						? '✓ '
 						: marks[i] === 'L'
@@ -71,6 +77,7 @@
 		display: block;
 		width: 100%;
 		height: auto;
+		max-height: min(70vh, 640px);
 		border-radius: 12px;
 	}
 	.preview svg {

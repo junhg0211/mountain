@@ -12,19 +12,33 @@ export async function background(file: File) {
 		file.size > (file.type === 'image/jpeg' ? 1048576 : 262144)
 	)
 		throw Error();
-	let source: Blob = file;
 	if (file.type === 'image/svg+xml') {
 		const svg = readSvg(await file.text());
 		const box = svg.viewBox.baseVal;
-		if (box.width > 0 && box.height > 0) {
-			const width = Math.min(2048, Math.round(box.width));
-			svg.setAttribute('width', String(width));
-			svg.setAttribute('height', String(Math.round((width * box.height) / box.width)));
-		}
-		source = new Blob([new XMLSerializer().serializeToString(svg)], { type: file.type });
+		const width = box.width > 0 ? Math.min(2048, Math.round(box.width)) : svg.width.baseVal.value;
+		const height =
+			box.width > 0 && box.height > 0
+				? Math.round((width * box.height) / box.width)
+				: svg.height.baseVal.value;
+		if (
+			!Number.isInteger(width) ||
+			!Number.isInteger(height) ||
+			height <= 0 ||
+			width > 2048 ||
+			width < height ||
+			width > 2 * height
+		)
+			throw Error();
+		// Keep the artwork as vector data and give percentage-sized exports an explicit viewport.
+		svg.setAttribute('width', String(width));
+		svg.setAttribute('height', String(height));
+		const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(svg));
+		if (bytes.length > 262144) throw Error();
+		const data = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+		return { width, height, image: 'data:image/svg+xml;base64,' + btoa(data), areas: [] };
 	}
 	const img = new Image();
-	img.src = URL.createObjectURL(source);
+	img.src = URL.createObjectURL(file);
 	try {
 		await img.decode();
 		const width = img.naturalWidth,
