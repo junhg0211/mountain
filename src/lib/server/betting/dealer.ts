@@ -26,21 +26,17 @@ export function expire(r: Round) {
 export async function dealerList(g: string) {
 	const db = await getDB();
 	const rows =
-		await db`SELECT id,title,ended,snapshot FROM dealer_tables WHERE guild_id=${g} ORDER BY ended,created_at DESC`;
-	return Array.from(
-		rows as { id: string; title: string; ended: number; snapshot: string }[],
-		(row) => {
-			const r = expire(JSON.parse(row.snapshot));
-			return {
-				id: row.id,
-				title: row.title,
-				ended: !!Number(row.ended),
-				status: Number(row.ended) ? '종료' : phases[r.phase],
-				seq: r.seq,
-				until: r.phase === 'open' ? r.until : 0
-			};
-		}
-	);
+		await db`SELECT id,title,snapshot FROM dealer_tables WHERE guild_id=${g} AND ended=0 ORDER BY created_at DESC`;
+	return Array.from(rows as { id: string; title: string; snapshot: string }[], (row) => {
+		const r = expire(JSON.parse(row.snapshot));
+		return {
+			id: row.id,
+			title: row.title,
+			status: phases[r.phase],
+			seq: r.seq,
+			until: r.phase === 'open' ? r.until : 0
+		};
+	});
 }
 export async function dealerView(actor: Actor, id: string) {
 	const { guildId: g, userId: u } = actor;

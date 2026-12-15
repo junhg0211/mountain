@@ -1,4 +1,8 @@
 <script lang="ts">
+	import Verdict from './Verdict.svelte';
+	import sampleLayout from '../../../../../docs/dealer/layout.svg?raw';
+	import sampleBackground from '../../../../../docs/dealer/background.svg?raw';
+	const svgFile = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { valid, type Design } from '$lib/economy/dealer';
@@ -46,7 +50,8 @@
 	}
 </script>
 
-<section class="panel page-flow">
+<section class="panel body-flow editor">
+	<h2>게임 설정</h2>
 	<div class="form-inline">
 		<label
 			>설계 불러오기<input
@@ -80,12 +85,28 @@
 			/></label
 		>
 	{/if}
-	<details open={!!d.image}>
-		<summary>그래픽 보드 설정 · 선택</summary>
-		<p class="muted">배경은 JPEG 1 MiB 또는 SVG 256 KiB · 가로 2048px 이하 · 1:1 ~ 2:1</p>
-		<p class="muted">
-			같은 비율의 SVG 도면 · 원점 0,0 · 단색 HEX fill · 변환은 경로에 적용 후 저장
-		</p>
+</section>
+<details class="panel editor" open={!!d.image}>
+	<summary>그래픽 보드 설정 · 선택</summary>
+	<div class="body-flow">
+		<div class="compact-flow">
+			<p>
+				배경과 같은 크기의 캔버스에 클릭할 도형만 그리세요. 칸마다 다른 색을 채우고, 아래 베팅
+				칸에서 색상을 연결하세요.
+			</p>
+			<p class="muted">배경은 JPEG 1 MiB 또는 SVG 256 KiB · 가로 2048px 이하 · 1:1 ~ 2:1</p>
+			<p class="muted">
+				같은 비율의 SVG 도면 · 원점 0,0 · 단색 HEX fill · 변환은 경로에 적용 후 저장
+			</p>
+		</div>
+		<div class="form-inline">
+			<a class="quiet-link" download="background.svg" href={svgFile(sampleBackground)}
+				>배경 예제 다운로드</a
+			>
+			<a class="quiet-link" download="layout.svg" href={svgFile(sampleLayout)}
+				>클릭 영역 예제 다운로드</a
+			>
+		</div>
 		<div class="form-inline">
 			<label
 				>배경<input
@@ -110,11 +131,13 @@
 			>
 		</div>
 		{#if d.image}<Board {d} preview click={() => {}} />{/if}
-	</details>
-	{#if msg}<p role="alert">{msg}</p>{/if}
+	</div>
+</details>
+{#if msg}<p role="alert">{msg}</p>{/if}
+<section class="panel body-flow editor">
 	<h2>베팅 칸</h2>
 	{#each d.slots as s, i}
-		<div>
+		<div class="slot-editor body-flow">
 			<div class="form-inline">
 				<label>칸 이름<input bind:value={s.name} maxlength="80" /></label>
 				<label>원금 포함 배수<input bind:value={s.odds} size="6" inputmode="decimal" /></label>
@@ -135,18 +158,13 @@
 						>결과별 판정 · 승리 {d.outcomes.filter((_, j) => s.rules[j] === 'W').join(', ') ||
 							'없음'}</summary
 					>
-					<div class="form-inline">
-						{#each d.outcomes as name, j}<label
-								>{name}<select
-									value={s.rules[j]}
-									onchange={(e) =>
-										(s.rules = s.rules.slice(0, j) + e.currentTarget.value + s.rules.slice(j + 1))}
-									><option value="W">승리</option><option value="L">패배</option><option value="R"
-										>반환</option
-									></select
-								></label
-							>{/each}
-					</div>
+					{#each d.outcomes as name, j}
+						<Verdict
+							{name}
+							value={s.rules[j]}
+							choose={(key) => (s.rules = s.rules.slice(0, j) + key + s.rules.slice(j + 1))}
+						/>
+					{/each}
 				</details>{/if}
 		</div>
 	{/each}
@@ -159,32 +177,70 @@
 	{#if !ok}<p class="muted">
 			게임 이름, 고유한 칸 이름, 배수, 승리 결과와 보드 색상 연결을 확인하세요.
 		</p>{/if}
-	<form
-		method="POST"
-		enctype="multipart/form-data"
-		class="form-inline"
-		use:enhance={({ formData }) => {
-			busy = true;
-			formData.set('request', crypto.randomUUID());
-			return async ({ update }) => {
-				busy = false;
-				await update();
-			};
-		}}
-	>
-		<input type="hidden" name="design" value={raw} /><input
-			type="hidden"
-			name="op"
-			value="create"
-		/>
-		<label
-			>초기 준비금 ƒ<input
-				name="amount"
-				required
-				pattern="[1-9][0-9]*"
-				inputmode="numeric"
-			/></label
-		>
-		<button class="button-primary" disabled={!ok || busy}>예치하고 개설</button>
-	</form>
 </section>
+<form
+	method="POST"
+	enctype="multipart/form-data"
+	class="panel editor form-inline"
+	use:enhance={({ formData }) => {
+		busy = true;
+		formData.set('request', crypto.randomUUID());
+		return async ({ update }) => {
+			busy = false;
+			await update();
+		};
+	}}
+>
+	<input type="hidden" name="design" value={raw} /><input type="hidden" name="op" value="create" />
+	<label
+		>초기 준비금 ƒ<input name="amount" required pattern="[1-9][0-9]*" inputmode="numeric" /></label
+	>
+	<button class="button-primary" disabled={!ok || busy}>예치하고 개설</button>
+</form>
+
+<style>
+	.editor.panel {
+		padding: var(--padding);
+	}
+	.editor .slot-editor {
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		padding: clamp(12px, 2vw, 20px);
+		background: var(--raised);
+	}
+	.editor label {
+		display: grid;
+		gap: 7px;
+		font-size: 0.86rem;
+		color: var(--muted);
+		min-width: 0;
+	}
+	.editor input,
+	.editor select {
+		width: 100%;
+	}
+	.editor input[type='file'] {
+		font-size: 0.8rem;
+	}
+	.editor[open] > summary {
+		margin-bottom: 18px;
+	}
+	.editor summary {
+		overflow-wrap: anywhere;
+	}
+	.editor .quiet-link {
+		color: var(--accent);
+		margin-right: 12px;
+	}
+	.editor .form-inline {
+		gap: 14px;
+	}
+	.editor > button {
+		justify-self: start;
+	}
+	@media (max-width: 600px) {
+		.editor .form-inline label {
+			flex-basis: 100%;
+		}
+	}
+</style>

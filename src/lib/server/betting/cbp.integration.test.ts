@@ -76,6 +76,17 @@ integration('dealer collateral, conditional refunds, retries, net burns and clos
 	await act(owner, 'settle');
 	await expect(act(owner, 'settle')).rejects.toThrow();
 	await act(owner, 'end');
+	const played = id;
+	id = 'new';
+	id = await act(owner, 'create', '100');
+	const end = new FormData();
+	end.set('op', 'end');
+	end.set('seq', '0');
+	end.set('request', crypto.randomUUID());
+	await dealerAction(owner, id, end);
+	expect((await listPastSessions(guildId, 1)).games).toMatchObject([
+		{ id: played, dealer: true, roundCount: 1 }
+	]);
 	expect(await readWallet(db, guildId, a.userId)).toBe(3425n);
 	expect(await readWallet(db, guildId, b.userId)).toBe(2000n);
 	expect(await readWallet(db, guildId, owner.userId)).toBe(3425n);

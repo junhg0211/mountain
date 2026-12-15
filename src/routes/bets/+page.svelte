@@ -182,7 +182,7 @@
 			<div class="section-heading">
 				<h2 id="games-title">
 					게임 목록 <span class="game-count"
-						>{data.sessions.length + (data.dealers?.filter((t) => !t.ended).length ?? 0)}</span
+						>{data.sessions.length + (data.dealers?.length ?? 0)}</span
 					>
 				</h2>
 				{#if !data.maintenance}
@@ -210,16 +210,16 @@
 			</div>
 			{#if data.maintenance}
 				<p class="notice" role="status">기존 TOKUN 판돈을 이전하는 중입니다.</p>
-			{:else if !data.sessions.length && !data.dealers?.some((t) => !t.ended)}
+			{:else if !data.sessions.length && !data.dealers?.length}
 				<div class="panel empty">
 					<p>아직 개설된 게임이 없습니다.</p>
 				</div>
 			{:else}
 				<div class="game-grid">
-					{#each data.dealers?.filter((t) => !t.ended) ?? [] as t}
+					{#each data.dealers ?? [] as t}
 						<a class="panel game-card" href={`/bets/dealer/${t.id}?guild=${data.guildId}`}>
 							<div class="section-heading">
-								<span class="status-tag">{t.status}</span>{t.seq}번째 판
+								<span class="status-tag">{t.status}</span>{t.seq ? `${t.seq}번째 판` : '첫 판 대기'}
 							</div>
 							<h3>{t.title}</h3>
 							<span class="muted">딜러 테이블</span></a
@@ -282,17 +282,16 @@
 			{@const past = data.pastSessions}
 			<section class="game-list" aria-labelledby="past-games-title">
 				<h2 id="past-games-title">과거 게임들</h2>
-				{#each data.dealers?.filter((t) => t.ended) ?? [] as t}
-					<a class="quiet-link" href={`/bets/dealer/${t.id}?guild=${data.guildId}`}
-						>{t.title} · 딜러 테이블</a
-					>
-				{/each}
+
 				{#if past.games.length}
 					<div class="game-grid">
 						{#each past.games as game (game.id)}
-							<a class="panel game-card" href={`/bets/${game.id}?guild=${data.guildId}`}>
+							<a
+								class="panel game-card"
+								href={`/bets/${game.dealer ? 'dealer/' : ''}${game.id}?guild=${data.guildId}`}
+							>
 								<div class="section-heading">
-									<span class="status-tag">종료</span>
+									<span class="status-tag">{game.dealer ? '딜러 테이블' : 'CBP'} · 종료</span>
 									<time class="muted" datetime={game.endedAt}
 										>{endedTime.format(new Date(game.endedAt))} KST</time
 									>

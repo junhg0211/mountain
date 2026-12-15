@@ -109,10 +109,16 @@ export async function listPastSessions(guildId: string, page: number) {
 	const db = await getDB();
 	const offset = (page - 1) * PAST_SESSION_PAGE_SIZE;
 	const rows = (await db`
-		SELECT s.id, s.title, s.owner_id, s.round_sequence, UNIX_TIMESTAMP(s.ended_at) AS ended_epoch, u.username AS owner_name
+		SELECT s.id, s.title, s.owner_id, s.round_sequence, UNIX_TIMESTAMP(s.ended_at) AS ended_epoch, u.username AS owner_name, 'cbp' AS kind
 		FROM cbp_sessions s JOIN users u ON u.id=s.owner_id
 		WHERE s.guild_id=${guildId} AND s.ended_at IS NOT NULL AND s.round_sequence > 0
-		ORDER BY s.ended_at DESC, s.id DESC
+		UNION ALL
+		SELECT d.id, d.title, d.owner_id, e.sequence, UNIX_TIMESTAMP(e.created_at), u.username, 'dealer'
+		FROM dealer_tables d
+		JOIN dealer_events e ON e.guild_id=d.guild_id AND e.table_id=d.id AND e.operation='end'
+		JOIN users u ON u.id=d.owner_id
+		WHERE d.guild_id=${guildId} AND d.ended=1 AND e.sequence > 0
+		ORDER BY ended_epoch DESC, id DESC, kind
 		LIMIT ${PAST_SESSION_PAGE_SIZE + 1} OFFSET ${offset}
 	`) as Row[];
 	const sessions = rows.slice(0, PAST_SESSION_PAGE_SIZE);
@@ -121,6 +127,7 @@ export async function listPastSessions(guildId: string, page: number) {
 		page,
 		hasNext: rows.length > PAST_SESSION_PAGE_SIZE,
 		games: sessions.map((row) => ({
+			dealer: row.kind === 'dealer',
 			id: String(row.id),
 			title: String(row.title),
 			ownerName: profiles.get(String(row.owner_id))?.username ?? String(row.owner_name),

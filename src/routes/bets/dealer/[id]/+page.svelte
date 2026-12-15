@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Verdict from './Verdict.svelte';
 	import { deserialize } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { onMount } from 'svelte';
@@ -152,14 +153,14 @@
 
 <svelte:head><title>딜러 테이블 · Mountain</title></svelte:head>
 {#if !data.editing}<Live guildId={data.guildId} fastFallback />{/if}
-<main class="cbp page-flow">
+<main class="cbp page-flow dealer">
 	<a class="back-link" href={'/bets?guild=' + data.guildId}>← 베팅 대시보드</a>
 	{#if form?.message}<p role="alert">{form.message}</p>{/if}
 	{#if data.editing}
 		<h1>딜러 테이블 개설</h1>
 		<Editor source={data.table?.design} />
 	{:else}
-		<header class="page-flow">
+		<header class="page-header">
 			<h1>{d.title}</h1>
 			<div class="form-inline">
 				<span>딜러 {t.names[t.owner] ?? t.owner}</span>
@@ -171,9 +172,9 @@
 			</div>
 			<p class="muted">딜러가 결과를 결정합니다. 양측의 판별 순이익에서 15%를 소각합니다.</p>
 		</header>
-		<section class="panel page-flow">
+		<section class="panel body-flow">
 			<div class="section-heading">
-				<h2>{r.seq}번째 판</h2>
+				<h2>{r.seq ? `${r.seq}번째 판` : '첫 판 대기'}</h2>
 				<span class="status-tag" data-status={open ? 'BETTING' : ''}
 					>{t.ended ? '게임 종료' : closed ? '베팅 마감' : phases[r.phase]}</span
 				>
@@ -247,7 +248,7 @@
 							<button disabled={x.off} onclick={() => play(x.i)} data-mark={marks[x.i]}>
 								<strong>{x.s.name}</strong>
 								<span>×{x.s.odds}</span>
-								<span>{x.label}</span>
+								<strong class="slot-total">{x.label}</strong>
 								{#if open && !owner}<span>추가 가능 {fmt(x.room)}</span>{/if}
 								{#if marks}<strong
 										>{marks[x.i] === 'W'
@@ -281,7 +282,7 @@
 			{#if r.phase === 'settled'}{@render receipt(r)}{/if}
 		</section>
 		{#if !t.ended && (owner || (data.canManage && active))}
-			<section class="panel page-flow">
+			<section class="panel body-flow">
 				<h2>판 관리</h2>
 				{#if owner}
 					{#if open}
@@ -297,36 +298,39 @@
 						</div>
 					{:else if closed}
 						{#if d.manual}
-							{#each d.slots as s, i}<label
-									>{s.name}<select
-										value={result[i] ?? '?'}
-										onchange={(e) => {
+							<div>
+								{#each d.slots as s, i}
+									<Verdict
+										name={s.name}
+										value={result[i] ?? ''}
+										disabled={busy}
+										choose={(key) => {
 											const a = result.padEnd(d.slots.length, '?');
-											result = a.slice(0, i) + e.currentTarget.value + a.slice(i + 1);
+											result = a.slice(0, i) + key + a.slice(i + 1);
 										}}
-										><option value="?">판정 선택</option><option value="W">승리</option><option
-											value="L">패배</option
-										><option value="R">반환</option></select
-									></label
-								>{/each}
+									/>
+								{/each}
+							</div>
 						{:else}
-							<label
-								>결과 선택<select bind:value={result}
-									><option value="">선택</option>{#each d.outcomes as o}<option value={o}
-											>{o}</option
-										>{/each}</select
-								></label
-							>
+							<div class="body-flow" role="group" aria-label="결과 선택">
+								<h3>결과 선택</h3>
+								<div class="outcomes">
+									{#each d.outcomes as o}
+										<button
+											disabled={busy}
+											aria-pressed={result === o}
+											class:button-primary={result === o}
+											onclick={() => (result = o)}>{o}</button
+										>
+									{/each}
+								</div>
+							</div>
 						{/if}
 						{#if preview}
 							<p>딜러 예상 순손익 {fmt(preview.dealer - preview.dealerBurn)}</p>
 							<p>전체 소각 예정 {fmt(preview.burn)}</p>
-							<button
-								class="button-primary"
-								disabled={busy}
-								onclick={() =>
-									confirm('선택한 결과로 정산할까요? 확정하면 변경할 수 없습니다.') &&
-									send('settle')}>결과 확정 및 정산</button
+							<button class="button-primary" disabled={busy} onclick={() => send('settle')}
+								>결과 확정 및 정산</button
 							>
 						{/if}
 					{:else}
@@ -341,19 +345,17 @@
 								disabled={busy}
 								onclick={() => send('withdraw', amount)}>회수</button
 							>
-							<button
-								disabled={busy}
-								onclick={() => confirm('준비금을 회수하고 게임을 종료할까요?') && send('end')}
+							<button class="danger-action" disabled={busy} onclick={() => send('end')}
 								>게임 종료</button
 							>
 						</div>
 					{/if}
 				{/if}
-				{#if active}<button
-						disabled={busy}
-						onclick={() => confirm('모든 베팅을 환불할까요?') && send('void')}
-						>판 취소 및 전액 환불</button
-					>{/if}
+				{#if active}<div class="danger-row">
+						<button class="danger-action" disabled={busy} onclick={() => send('void')}
+							>판 취소 및 전액 환불</button
+						>
+					</div>{/if}
 			</section>
 		{/if}
 		{#each t.history.filter((h) => h.seq !== r.seq) as h}<details class="panel">
@@ -365,7 +367,7 @@
 {#snippet receipt(h: Round)}
 	{@const s = settle(d, h.bets, h.result)}
 	{@const p = s.payouts.find((p) => p.user === data.userId)}
-	<div class="page-flow">
+	<div class="receipt compact-flow">
 		<h2>
 			{d.manual
 				? d.slots
@@ -396,6 +398,88 @@
 {/snippet}
 
 <style>
+	.dealer .panel {
+		padding: var(--padding);
+	}
+	.dealer .metrics {
+		background: var(--raised);
+		border-radius: 12px;
+		padding: clamp(14px, 2vw, 22px);
+		color: var(--muted);
+		font-size: 0.83rem;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+	}
+	.metrics strong {
+		color: var(--ink);
+		margin-top: 4px;
+		font-size: 1.2rem;
+	}
+	.outcomes {
+		display: grid;
+		gap: 9px;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 96px), 1fr));
+	}
+	.dealer .outcomes button,
+	.dealer .slots button {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.dealer .slots button {
+		border-radius: 13px;
+		min-height: 120px;
+		align-content: center;
+	}
+	.slot-total {
+		font-size: 1.15rem;
+	}
+	.slots button span {
+		color: var(--muted);
+	}
+	.dealer .person {
+		padding: 11px 4px;
+		border-bottom: 1px solid var(--line);
+		font-size: 0.87rem;
+	}
+	.dealer .danger-action {
+		color: var(--danger);
+		background: transparent;
+		border-color: #77454d;
+		margin-inline-start: auto;
+	}
+	.danger-row {
+		display: flex;
+		border-top: 1px solid var(--line);
+		padding-top: 16px;
+	}
+	.dealer details[open] > summary {
+		margin-bottom: 14px;
+	}
+	.dealer details h3 {
+		margin-top: 16px;
+	}
+	.dealer .receipt {
+		padding: 18px;
+		background: var(--raised);
+		border-radius: 12px;
+		overflow-wrap: anywhere;
+	}
+	.dealer .page-header .form-inline {
+		align-items: center;
+		gap: 12px 20px;
+	}
+	.dealer .page-header .quiet-link {
+		margin-inline-start: auto;
+	}
+	@media (max-width: 620px) {
+		.dealer .page-header .quiet-link {
+			margin-inline-start: 0;
+		}
+		.dealer .danger-action {
+			width: 100%;
+			margin-top: 8px;
+		}
+	}
+
 	.metrics,
 	.slots {
 		display: grid;
