@@ -1,5 +1,6 @@
 import {
 	initial,
+	aggregate,
 	valid,
 	risk,
 	repeatWagers,
@@ -54,7 +55,7 @@ export async function dealerView(actor: Actor, id: string) {
 		db`SELECT payload FROM dealer_events WHERE guild_id=${g} AND table_id=${id} AND operation IN ('settle','void') ORDER BY sequence DESC LIMIT 10`,
 		db`SELECT actor_id, operation, payload, UNIX_TIMESTAMP(created_at) AS epoch
 			FROM dealer_events WHERE guild_id=${g} AND table_id=${id} AND sequence=${r.seq}
-			AND operation IN ('bet','undo','rebet','keep-winners') ORDER BY created_at DESC, request_id DESC LIMIT 50`
+			AND operation IN ('bet','undo','undo-all','rebet','keep-winners') ORDER BY created_at DESC, request_id DESC LIMIT 50`
 	]);
 	const history = Array.from(
 		historyRows as { payload: string }[],
@@ -63,7 +64,7 @@ export async function dealerView(actor: Actor, id: string) {
 	const events = Array.from(
 		eventRows as {
 			actor_id: string;
-			operation: 'bet' | 'undo' | 'rebet' | 'keep-winners';
+			operation: 'bet' | 'undo' | 'undo-all' | 'rebet' | 'keep-winners';
 			payload: string;
 			epoch: string;
 		}[],
@@ -121,6 +122,7 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 		slot = Number(get('slot'));
 	const creating = op === 'create';
 	const replay = op === 'rebet' || op === 'keep-winners';
+	const undoAll = op === 'undo-all';
 	requireValid(
 		/^[a-f0-9-]{36}$/.test(request) && (creating ? id === 'new' : /^[a-f0-9-]{36}$/.test(id))
 	);
@@ -170,21 +172,23 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 					await tx`UPDATE cbp_daily_wagers SET total=total-CAST(${b.amount} AS UNSIGNED) WHERE guild_id=${g} AND user_id=${b.user} AND wager_date=${b.date} AND total>=CAST(${b.amount} AS UNSIGNED)`;
 				requireValid(Number(result.affectedRows) === 1, '환불 기록이 일치하지 않습니다.');
 			};
-			if (op === 'bet' || op === 'undo' || replay) {
+			if (op === 'bet' || op === 'undo' || undoAll || replay) {
 				requireValid(!owner && r.phase === 'open', '베팅이 마감되었거나 참여할 수 없습니다.');
-				if (!replay) requireValid(get('slot') !== '' && Number.isInteger(slot) && d.slots[slot]);
-				const matches = (b: Stake) => b.slot === slot && b.user === u;
-				if (op === 'undo') {
-					touched = [slot];
+				if (!replay && !undoAll)
+					requireValid(get('slot') !== '' && Number.isInteger(slot) && d.slots[slot]);
+				const matches = (b: Stake) => b.user === u && (undoAll || b.slot === slot);
+				if (op === 'undo' || undoAll) {
 					const removed = r.bets.filter(matches);
-					requireValid(removed.length);
+					requireValid(removed.length, '회수할 베팅이 없습니다.');
 					r.bets = r.bets.filter((b) => !matches(b));
 					requireValid(
 						risk(d, r.bets) <= reserve,
 						'다른 베팅의 지급 보장을 위해 지금은 취소할 수 없습니다.'
 					);
 					for (const b of removed) await refund(b);
-					payload = JSON.stringify(removed);
+					const refundedSlots = aggregate(removed);
+					touched = refundedSlots.map((bet) => bet.slot);
+					payload = JSON.stringify(refundedSlots);
 				} else {
 					let wagers: Pick<Stake, 'slot' | 'amount'>[];
 					if (replay) {

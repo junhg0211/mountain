@@ -42,6 +42,8 @@
 	let pending = $state<
 		{ seq: number; slot: number; value: string; key: string; acknowledged?: boolean }[]
 	>([]);
+	let ownStake = $derived(r ? total(r.bets.filter((bet) => bet.user === data.userId)) : 0n);
+	let hasPendingBets = $derived(pending.some((request) => request.seq === r?.seq));
 	type LiveSlot = Omit<DealerWagerUpdate, 'slots'> & { tableId: string; total: string };
 	let slotUpdates = $state<Record<number, LiveSlot>>({});
 	let left = $derived(r?.until ? Math.max(0, Math.ceil((r.until - (now || data.now)) / 1000)) : 0);
@@ -216,6 +218,7 @@
 					const waiting = pending.filter((p) => p.seq === r.seq && p.slot === i);
 					const off =
 						!open ||
+						busy ||
 						owner ||
 						t.ended ||
 						blocked ||
@@ -303,13 +306,19 @@
 					<div>준비금<strong>{fmt(r.reserve)}</strong></div>
 					{#if active}<div>최대 부담<strong>{fmt(risk(d, r.bets))}</strong></div>{/if}
 				{:else}<div>
-						내 베팅<strong>{fmt(total(r.bets.filter((b) => b.user === data.userId)))}</strong>
+						내 베팅<strong>{fmt(ownStake)}</strong>
 					</div>{/if}
 			</div>
 			{#if open && !owner}
-				<div class="form-inline" role="group" aria-label="직전 판 베팅 다시 걸기">
+				<div class="form-inline" role="group" aria-label="베팅 빠른 작업">
 					<button disabled={busy || undo || !previousWagers.length} onclick={() => send('rebet')}>
 						이전 베팅 불러오기{previousWagers.length ? ` · ${fmt(total(previousWagers))}` : ''}
+					</button>
+					<button
+						disabled={busy || hasPendingBets || ownStake === 0n}
+						onclick={() => send('undo-all')}
+					>
+						내 베팅 모두 회수
 					</button>
 					<button
 						disabled={busy || undo || !winningWagers.length}
@@ -584,6 +593,7 @@
 										>{{
 											bet: '베팅',
 											undo: '베팅 취소',
+											'undo-all': '전체 베팅 회수',
 											rebet: '이전 베팅 불러오기',
 											'keep-winners': '이긴 베팅 유지'
 										}[event.operation]}</td
