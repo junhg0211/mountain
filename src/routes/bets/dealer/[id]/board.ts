@@ -7,12 +7,14 @@ export function download(d: Design) {
 	setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 export async function background(file: File) {
-	if (
-		!['image/jpeg', 'image/svg+xml'].includes(file.type) ||
-		file.size > (file.type === 'image/jpeg' ? 1048576 : 262144)
-	)
-		throw Error();
-	if (file.type === 'image/svg+xml') {
+	const svgFile = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml';
+	const jpegFile = /\.jpe?g$/i.test(file.name) || file.type === 'image/jpeg';
+	if (!svgFile && !jpegFile) throw Error('배경은 SVG 또는 JPEG 파일이어야 합니다.');
+	if (file.size > (svgFile ? 262144 : 1048576))
+		throw Error(
+			svgFile ? '배경 SVG는 256 KiB 이하여야 합니다.' : '배경 JPEG는 1 MiB 이하여야 합니다.'
+		);
+	if (svgFile) {
 		const svg = readSvg(await file.text());
 		const box = svg.viewBox.baseVal;
 		const width = box.width > 0 ? Math.min(2048, Math.round(box.width)) : svg.width.baseVal.value;
@@ -28,22 +30,25 @@ export async function background(file: File) {
 			width < height ||
 			width > 2 * height
 		)
-			throw Error();
+			throw Error(`배경(${width}×${height})의 가로세로 비율은 1:1~2:1이어야 합니다.`);
 		// Keep the artwork as vector data and give percentage-sized exports an explicit viewport.
 		svg.setAttribute('width', String(width));
 		svg.setAttribute('height', String(height));
 		const bytes = new TextEncoder().encode(new XMLSerializer().serializeToString(svg));
-		if (bytes.length > 262144) throw Error();
+		if (bytes.length > 262144) throw Error('크기 정보를 추가한 배경 SVG가 256 KiB를 초과합니다.');
 		const data = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
 		return { width, height, image: 'data:image/svg+xml;base64,' + btoa(data), areas: [] };
 	}
 	const img = new Image();
-	img.src = URL.createObjectURL(file);
+	img.src = URL.createObjectURL(new Blob([file], { type: 'image/jpeg' }));
 	try {
-		await img.decode();
+		await img.decode().catch(() => {
+			throw Error('JPEG 이미지를 읽을 수 없습니다.');
+		});
 		const width = img.naturalWidth,
 			height = img.naturalHeight;
-		if (width > 2048 || width < height || width > 2 * height) throw Error();
+		if (width > 2048 || width < height || width > 2 * height)
+			throw Error(`배경(${width}×${height})은 가로 2048px 이하, 비율 1:1~2:1이어야 합니다.`);
 		const c = document.createElement('canvas');
 		c.width = width;
 		c.height = height;
@@ -55,14 +60,15 @@ export async function background(file: File) {
 			const image = c.toDataURL('image/jpeg', q);
 			if (image.length < 360000) return { width, height, image, areas: [] };
 		}
-		throw Error();
+		throw Error('압축한 배경 JPEG가 설계 파일에 넣을 수 있는 크기를 초과합니다.');
 	} finally {
 		URL.revokeObjectURL(img.src);
 	}
 }
 function readSvg(source: string): SVGSVGElement {
 	const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
-	if (!(doc.documentElement instanceof SVGSVGElement)) throw Error();
+	if (!(doc.documentElement instanceof SVGSVGElement))
+		throw Error('올바른 SVG 문서를 읽을 수 없습니다.');
 	return doc.documentElement;
 }
 

@@ -71,10 +71,10 @@
 				Object.assign(d, kind === 'background' ? await background(file) : await layout(file, d));
 			selected = 0;
 		} catch (error) {
-			msg =
-				error instanceof Error && error.message
-					? error.message
-					: '파일 형식, 용량, 비율 또는 SVG 도형을 확인해 주세요.';
+			const input = kind === 'background' ? '배경' : kind === 'layout' ? '클릭 영역' : '설계';
+			const reason =
+				error instanceof Error && error.message ? error.message : '파일을 읽을 수 없습니다.';
+			msg = `${input} ‘${file.name}’ — ${reason}`;
 		}
 	}
 </script>
