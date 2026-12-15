@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DiscordProfile from '$lib/components/DiscordProfile.svelte';
 	import { formatCompactWholeAmount } from '$lib/economy/money-display';
 	import Verdict from './Verdict.svelte';
 	import { deserialize } from '$app/forms';
@@ -166,7 +167,13 @@
 		<header class="page-header">
 			<h1>{d.title}</h1>
 			<div class="form-inline">
-				<span>딜러 {t.names[t.owner] ?? t.owner}</span>
+				<span
+					>딜러 <DiscordProfile
+						name={t.profiles[t.owner]?.username ?? t.owner}
+						profile={t.profiles[t.owner]}
+						userId={t.owner}
+					/></span
+				>
 				<span>{d.manual ? '칸별 수동 판정' : '사전 정의 결과'}</span>
 				<a class="quiet-link" href={'/bets/dealer/new?guild=' + data.guildId + '&copy=' + data.id}
 					>설계 복사 및 수정</a
@@ -263,7 +270,12 @@
 								{#if x.blocked}취소 잠김{/if}
 							</button>
 							{#each x.bets as b}<p class="person">
-									<span>{t.names[b.user] ?? b.user}{b.user === data.userId ? ' (나)' : ''}</span>
+									<DiscordProfile
+										name={(t.profiles[b.user]?.username ?? b.user) +
+											(b.user === data.userId ? ' (나)' : '')}
+										profile={t.profiles[b.user]}
+										userId={b.user}
+									/>
 									<strong>{fmt(b.amount)}</strong>
 								</p>{/each}
 						</div>
@@ -273,15 +285,39 @@
 			{#each pending as p}<p role="status">
 					{d.slots[p.slot]?.name} · {p.value ? '+' + fmt(p.value) : '취소'} 처리 중
 				</p>{/each}
-			{#if !d.manual}<details>
-					<summary>배당과 판정 규칙</summary>
-					{#each d.slots as s}<h3>{s.name}</h3>
-						<p>×{s.odds}</p>
-						<p>승리 {d.outcomes.filter((_, j) => s.rules[j] === 'W').join(', ')}</p>
-						<p>
-							반환 {d.outcomes.filter((_, j) => s.rules[j] === 'R').join(', ') || '없음'}
-						</p>{/each}
-				</details>{/if}
+			<details>
+				<summary>배당과 판정 규칙</summary>
+				<div class="rules-table">
+					<table aria-label="배당과 판정 규칙">
+						<thead>
+							<tr>
+								<th scope="col">베팅 칸</th>
+								<th scope="col">배수</th>
+								{#if d.manual}<th scope="col">판정</th>
+								{:else}
+									<th scope="col">승리</th>
+									<th scope="col">패배</th>
+									<th scope="col">반환</th>
+								{/if}
+							</tr>
+						</thead>
+						<tbody>
+							{#each d.slots as s}
+								<tr>
+									<th scope="row">{s.name}</th>
+									<td>×{s.odds}</td>
+									{#if d.manual}<td>딜러가 선택</td>
+									{:else}
+										{#each ['W', 'L', 'R'] as mark}
+											<td>{d.outcomes.filter((_, j) => s.rules[j] === mark).join(', ') || '—'}</td>
+										{/each}
+									{/if}
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			</details>
 			{#if r.phase === 'settled'}{@render receipt(r)}{/if}
 		</section>
 		{#if !t.ended && (owner || (data.canManage && active))}
@@ -401,6 +437,29 @@
 {/snippet}
 
 <style>
+	.rules-table {
+		overflow-x: auto;
+	}
+	.rules-table table {
+		width: 100%;
+		border-collapse: collapse;
+		text-align: start;
+	}
+	.rules-table th,
+	.rules-table td {
+		padding: 10px;
+		border-bottom: 1px solid var(--line);
+		text-align: start;
+		vertical-align: top;
+		overflow-wrap: anywhere;
+	}
+	.rules-table thead {
+		background: var(--raised);
+		color: var(--muted);
+	}
+	.rules-table td:nth-child(2) {
+		white-space: nowrap;
+	}
 	.dealer .panel {
 		padding: var(--padding);
 	}
@@ -456,9 +515,6 @@
 	}
 	.dealer details[open] > summary {
 		margin-bottom: 14px;
-	}
-	.dealer details h3 {
-		margin-top: 16px;
 	}
 	.dealer .receipt {
 		padding: 18px;

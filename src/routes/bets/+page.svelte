@@ -222,8 +222,14 @@
 								<span class="status-tag">{t.status}</span>{t.seq ? `${t.seq}번째 판` : '첫 판 대기'}
 							</div>
 							<h3>{t.title}</h3>
-							<span class="muted">딜러 테이블</span></a
-						>
+							<p class="muted">
+								딜러 <DiscordProfile
+									name={t.profile?.username ?? t.owner}
+									profile={t.profile}
+									userId={t.owner}
+								/>
+							</p>
+						</a>
 					{/each}
 					{#each data.sessions as session (session.id)}
 						<a class="panel game-card" href={`/bets/${session.id}?guild=${data.guildId}`}>

@@ -26,12 +26,16 @@ export function expire(r: Round) {
 export async function dealerList(g: string) {
 	const db = await getDB();
 	const rows =
-		await db`SELECT id,title,snapshot FROM dealer_tables WHERE guild_id=${g} AND ended=0 ORDER BY created_at DESC`;
-	return Array.from(rows as { id: string; title: string; snapshot: string }[], (row) => {
+		await db`SELECT id,title,snapshot,owner_id FROM dealer_tables WHERE guild_id=${g} AND ended=0 ORDER BY created_at DESC`;
+	const tables = rows as { id: string; title: string; snapshot: string; owner_id: string }[];
+	const profiles = await getGuildProfiles(g, [...new Set(tables.map((row) => row.owner_id))]);
+	return Array.from(tables, (row) => {
 		const r = expire(JSON.parse(row.snapshot));
 		return {
 			id: row.id,
 			title: row.title,
+			owner: row.owner_id,
+			profile: profiles.get(row.owner_id) ?? null,
 			status: phases[r.phase],
 			seq: r.seq,
 			until: r.phase === 'open' ? r.until : 0
@@ -55,7 +59,7 @@ export async function dealerView(actor: Actor, id: string) {
 		owner: String(row.owner_id),
 		ended: !!Number(row.ended),
 		balance: String(await readWallet(db, g, u)),
-		names: Object.fromEntries([...profiles].map(([key, p]) => [key, p.username])),
+		profiles: Object.fromEntries(profiles),
 		history: Array.from(history as { payload: string }[], (h) => JSON.parse(h.payload) as Round)
 	};
 }
