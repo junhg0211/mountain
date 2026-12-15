@@ -1,6 +1,7 @@
 export type Slot = { name: string; odds: string; rules: string; color: string };
 export type Area = {
-	color: string;
+	color?: string;
+	slot?: number | null;
 	path: string;
 	x: number;
 	y: number;
@@ -35,6 +36,11 @@ export const phases = {
 export function initial(): Round {
 	return { seq: 0, phase: 'ready', until: 0, reserve: '0', bets: [], result: '' };
 }
+export function areaSlot(slots: Slot[], area: Area): number {
+	if (area.slot !== undefined) return area.slot ?? -1;
+	return slots.findIndex((slot) => slot.color === area.color);
+}
+
 export function valid(d: Design) {
 	const label = (v: string) => typeof v === 'string' && v.trim() && v.length <= 80;
 	const color = (v: string) => typeof v === 'string' && /^#[\da-f]{6}$/.test(v);
@@ -75,20 +81,21 @@ export function valid(d: Design) {
 				d.areas.length <= 512 &&
 				d.areas.every(
 					(a) =>
-						color(a.color) &&
+						(a.slot === undefined
+							? color(a.color ?? '') && d.slots.filter((s) => s.color === a.color).length === 1
+							: Number.isInteger(a.slot) &&
+								a.slot !== null &&
+								a.slot >= 0 &&
+								a.slot < d.slots.length) &&
 						typeof a.path === 'string' &&
 						a.path.length <= 16000 &&
 						/^[Mm][MmLlHhVvZzCcSsQqTtAa0-9., +Ee-]+$/.test(a.path) &&
 						Number.isFinite(a.x) &&
 						Number.isFinite(a.y) &&
 						(a.matrix === undefined ||
-							(Array.isArray(a.matrix) &&
-								a.matrix.length === 6 &&
-								a.matrix.every(Number.isFinite))) &&
-						d.slots.some((s) => s.color === a.color)
+							(Array.isArray(a.matrix) && a.matrix.length === 6 && a.matrix.every(Number.isFinite)))
 				) &&
-				new Set(d.slots.map((s) => s.color)).size === d.slots.length &&
-				d.slots.every((s) => d.areas.some((a) => s.color === a.color))))
+				d.slots.every((_, i) => d.areas.some((a) => areaSlot(d.slots, a) === i))))
 	);
 }
 export function rules(d: Design, result: string) {

@@ -5,14 +5,24 @@
 	const svgFile = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { valid, type Design } from '$lib/economy/dealer';
+	import { areaSlot, valid, type Design } from '$lib/economy/dealer';
 	import { background, layout, download } from './board';
 	import Board from './Board.svelte';
+	function editableDesign(design: Design): Design {
+		return {
+			...design,
+			areas: design.areas.map(({ color, ...area }) => ({
+				...area,
+				slot: area.slot === undefined ? areaSlot(design.slots, { ...area, color }) : area.slot
+			}))
+		};
+	}
+
 	let { source }: { source?: Design } = $props();
 	let d = $state<Design>(
 		untrack(() =>
 			source
-				? structuredClone(source)
+				? editableDesign(structuredClone(source))
 				: {
 						title: '',
 						manual: false,
@@ -30,7 +40,22 @@
 	);
 	let msg = $state(''),
 		busy = $state(false);
-	let colors = $derived([...new Set(d.areas.map((a) => a.color))]);
+	let selected = $state(0);
+	let remaining = $derived(d.areas.filter((a) => a.slot === null).length);
+	let linked = $derived(d.areas[selected]?.slot ?? -1);
+	function removeSlot(index: number) {
+		for (const area of d.areas) {
+			if (area.slot === index) area.slot = null;
+			else if (typeof area.slot === 'number' && area.slot > index) area.slot--;
+		}
+		d.slots.splice(index, 1);
+	}
+	function linkArea(value: string) {
+		if (!d.areas[selected]) return;
+		d.areas[selected].slot = value === '' ? null : Number(value);
+		const next = d.areas.findIndex((area, index) => index > selected && area.slot === null);
+		if (value !== '' && next >= 0) selected = next;
+	}
 	let raw = $derived(JSON.stringify(d));
 	let ok = $derived(valid(d) && new TextEncoder().encode(raw).length <= 460000);
 	async function upload(file: File | undefined, kind: string) {
@@ -41,9 +66,10 @@
 				if (file.size > 460000) throw Error();
 				const parsed = JSON.parse(await file.text());
 				if (!valid(parsed)) throw Error();
-				d = parsed;
+				d = editableDesign(parsed);
 			} else
 				Object.assign(d, kind === 'background' ? await background(file) : await layout(file, d));
+			selected = 0;
 		} catch {
 			msg = '파일 형식, 용량, 비율 또는 SVG 도형을 확인해 주세요.';
 		}
@@ -91,11 +117,10 @@
 	<div class="body-flow">
 		<div class="compact-flow">
 			<p>
-				배경과 같은 크기의 캔버스에 클릭할 도형만 그리세요. 칸마다 다른 색을 채우고, 아래 베팅
-				칸에서 색상을 연결하세요.
+				배경과 같은 비율의 캔버스에 클릭할 도형을 그리세요. 업로드하면 각 도형에 번호가 붙습니다.
 			</p>
 			<p class="muted">배경은 JPEG 1 MiB 또는 SVG 256 KiB · 가로 2048px 이하 · 1:1 ~ 2:1</p>
-			<p class="muted">같은 비율의 SVG 도면 · 원점 0,0 · 단색 HEX 또는 RGB 채우기</p>
+			<p class="muted">같은 비율의 SVG 도면 · 원점 0,0</p>
 		</div>
 		<div class="form-inline">
 			<a class="quiet-link" download="background.svg" href={svgFile(sampleBackground)}
@@ -128,7 +153,36 @@
 				}}>보드 제거</button
 			>
 		</div>
-		{#if d.image}<Board {d} preview click={() => {}} />{/if}
+		{#if d.image}<Board {d} preview click={(index) => (selected = index)} {selected} />{/if}
+		{#if d.areas.length}
+			<p class="muted">
+				미리보기에서 도형을 선택하고 베팅 칸을 연결하세요. 미연결 영역 {remaining}개
+			</p>
+			<div class="form-inline">
+				<label
+					>영역
+					<select bind:value={selected}>
+						{#each d.areas as area, index}
+							<option value={index}
+								>{index + 1}번 · {d.slots[area.slot ?? -1]?.name || '미연결'}</option
+							>
+						{/each}
+					</select>
+				</label>
+				<label
+					>{selected + 1}번 영역의 베팅 칸
+					<select
+						value={linked < 0 ? '' : String(linked)}
+						onchange={(event) => linkArea(event.currentTarget.value)}
+					>
+						<option value="">연결할 칸 선택</option>
+						{#each d.slots as slot, index}
+							<option value={String(index)}>{slot.name || `베팅 칸 ${index + 1}`}</option>
+						{/each}
+					</select>
+				</label>
+			</div>
+		{/if}
 	</div>
 </details>
 {#if msg}<p role="alert">{msg}</p>{/if}
@@ -139,17 +193,7 @@
 			<div class="form-inline">
 				<label>칸 이름<input bind:value={s.name} maxlength="80" /></label>
 				<label>원금 포함 배수<input bind:value={s.odds} size="6" inputmode="decimal" /></label>
-				{#if colors.length}
-					<label
-						>영역<select
-							style:border-color={colors.includes(s.color) ? s.color : undefined}
-							bind:value={s.color}
-							><option value="">색상 선택</option>{#each colors as c}<option value={c}>{c}</option
-								>{/each}</select
-						></label
-					>
-				{/if}
-				<button onclick={() => d.slots.splice(i, 1)}>삭제</button>
+				<button onclick={() => removeSlot(i)}>삭제</button>
 			</div>
 			{#if !d.manual}<details>
 					<summary
@@ -173,7 +217,7 @@
 		>칸 추가</button
 	>
 	{#if !ok}<p class="muted">
-			게임 이름, 고유한 칸 이름, 배수, 승리 결과와 보드 색상 연결을 확인하세요.
+			게임 이름, 고유한 칸 이름, 배수, 승리 결과와 보드 영역 연결을 확인하세요.
 		</p>{/if}
 </section>
 <form

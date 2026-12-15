@@ -80,19 +80,6 @@ function areaMatrix(el: Element) {
 	}
 	return matrix;
 }
-function solidColor(fill: string) {
-	const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(fill);
-	if (rgb) {
-		const channels = rgb.slice(1).map(Number);
-		if (channels.some((channel) => channel > 255)) throw Error();
-		return '#' + channels.map((channel) => channel.toString(16).padStart(2, '0')).join('');
-	}
-	if (/^#[a-f0-9]{3}$/.test(fill))
-		return '#' + [...fill.slice(1)].map((channel) => channel + channel).join('');
-	if (/^#[a-f0-9]{6}$/.test(fill)) return fill;
-	throw Error();
-}
-
 export async function layout(file: File, d: Design) {
 	if (file.size > 262144) throw Error();
 	const svg = readSvg(await file.text());
@@ -125,7 +112,6 @@ export async function layout(file: File, d: Design) {
 			break;
 		}
 		if (fill === 'none' || fill === 'transparent') continue;
-		const color = solidColor(fill);
 		const n = (key: string) => Number(el.getAttribute(key));
 		const x = n('x'),
 			y = n('y'),
@@ -166,7 +152,7 @@ export async function layout(file: File, d: Design) {
 		);
 		const mid = (a: number[]) => (Math.min(...a) + Math.max(...a)) / 2;
 		areas.push({
-			color,
+			slot: null,
 			path,
 			x: mid(points.map((a) => a.x)),
 			y: mid(points.map((a) => a.y)),

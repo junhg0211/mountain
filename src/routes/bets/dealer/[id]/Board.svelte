@@ -1,12 +1,13 @@
 <script lang="ts">
-	import type { Design } from '$lib/economy/dealer';
+	import { areaSlot, type Design } from '$lib/economy/dealer';
 	let {
 		d,
 		click,
 		labels = [],
 		disabled = [],
 		marks = '',
-		preview = false
+		preview = false,
+		selected = -1
 	}: {
 		d: Design;
 		click: (i: number) => void;
@@ -14,6 +15,7 @@
 		disabled?: boolean[];
 		marks?: string;
 		preview?: boolean;
+		selected?: number;
 	} = $props();
 	let renderedWidth = $state(0);
 	let renderedHeight = $state(0);
@@ -32,30 +34,30 @@
 		aria-label="베팅 보드"
 	>
 		<image href={d.image} width={d.width} height={d.height} preserveAspectRatio="xMidYMid meet" />
-		{#each d.areas as a}
-			{@const i = d.slots.findIndex((s) => s.color === a.color)}
-			{@const off = i < 0 || disabled[i]}
-			{@const label = preview ? (d.slots[i]?.name ?? a.color) : labels[i]}
+		{#each d.areas as a, index}
+			{@const i = areaSlot(d.slots, a)}
+			{@const off = !preview && (i < 0 || disabled[i])}
+			{@const label = preview ? String(index + 1) : labels[i]}
 			<g
 				role="button"
 				tabindex={off ? -1 : 0}
 				aria-disabled={off}
-				aria-label={(d.slots[i]?.name ?? a.color) + ' ' + (labels[i] ?? '')}
-				onclick={() => !off && click(i)}
+				aria-label={preview
+					? `영역 ${index + 1} · ${d.slots[i]?.name || '미연결'}`
+					: (d.slots[i]?.name ?? '') + ' ' + (labels[i] ?? '')}
+				onclick={() => !off && click(preview ? index : i)}
 				onkeydown={(e) => {
 					if (!off && (e.key === 'Enter' || e.key === ' ')) {
 						e.preventDefault();
-						if (!e.repeat) click(i);
+						if (!e.repeat) click(preview ? index : i);
 					}
 				}}
-				data-mark={marks[i]}
+				data-mark={preview ? undefined : marks[i]}
+				class:selected={preview && selected === index}
+				class:linked={preview && i >= 0}
 			>
-				<title>{d.slots[i]?.name ?? a.color}</title>
-				<path
-					d={a.path}
-					transform={a.matrix ? `matrix(${a.matrix.join(' ')})` : undefined}
-					style:fill={preview ? a.color : undefined}
-				/>
+				<title>{preview ? `영역 ${index + 1}` : d.slots[i]?.name}</title>
+				<path d={a.path} transform={a.matrix ? `matrix(${a.matrix.join(' ')})` : undefined} />
 				{#if label}<text x={a.x} y={a.y} font-size={labelSize}
 						>{marks[i] === 'W'
 							? '✓ '
@@ -114,6 +116,19 @@
 	}
 	g[aria-disabled='false']:is(:hover, :focus) {
 		fill-opacity: 0.48;
+	}
+	.preview g {
+		fill-opacity: 0.28;
+	}
+	.preview g.linked {
+		fill-opacity: 0.12;
+	}
+	.preview g.selected {
+		fill-opacity: 0.58;
+	}
+	.preview g.selected path {
+		stroke: var(--accent);
+		stroke-width: 2px;
 	}
 	text {
 		pointer-events: none;
