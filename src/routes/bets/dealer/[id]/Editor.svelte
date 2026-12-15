@@ -5,7 +5,14 @@
 	const svgFile = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { areaSlot, MAX_DEALER_SLOTS, valid, type Design, type Slot } from '$lib/economy/dealer';
+	import {
+		areaSlot,
+		DEALER_ODDS_PATTERN,
+		MAX_DEALER_SLOTS,
+		valid,
+		type Design,
+		type Slot
+	} from '$lib/economy/dealer';
 	import { background, layout, download } from './board';
 	import Board from './Board.svelte';
 	function editableDesign(design: Design): Design {
@@ -42,6 +49,9 @@
 	let msg = $state(''),
 		busy = $state(false);
 	let uploadNote = $state('');
+	let bulkOdds = $state('');
+	let bulkSlots = $state<number[]>([]);
+	let bulkNote = $state('');
 	let keepExampleSlots = $state(Boolean(untrack(() => source)));
 	let selected = $state(0);
 	let mode = $state<'slot' | 'result'>('slot');
@@ -75,6 +85,16 @@
 			else if (typeof area.slot === 'number' && area.slot > index) area.slot--;
 		}
 		d.slots.splice(index, 1);
+		bulkSlots = bulkSlots
+			.filter((slot) => slot !== index)
+			.map((slot) => (slot > index ? slot - 1 : slot));
+		bulkNote = '';
+	}
+	function applyBulkOdds() {
+		const odds = bulkOdds.trim();
+		if (!DEALER_ODDS_PATTERN.test(odds) || !bulkSlots.length) return;
+		for (const index of bulkSlots) d.slots[index].odds = odds;
+		bulkNote = `${bulkSlots.length}개 칸에 ×${odds} 적용 완료`;
 	}
 	function linkArea(value: string) {
 		if (!d.areas[selected]) return;
@@ -131,6 +151,8 @@
 			selected = 0;
 			outcome = 0;
 			mode = 'slot';
+			bulkSlots = [];
+			bulkNote = '';
 		} catch (error) {
 			const input = kind === 'background' ? '배경' : kind === 'layout' ? '클릭 영역' : '설계';
 			const reason =
@@ -323,6 +345,42 @@
 {#if msg}<p role="alert">{msg}</p>{/if}
 <section class="panel body-flow editor">
 	<h2>베팅 칸</h2>
+	<details>
+		<summary>배수 일괄 적용</summary>
+		<div class="body-flow bulk-editor">
+			<div class="form-inline">
+				<button type="button" onclick={() => (bulkSlots = d.slots.map((_, i) => i))}
+					>전체 선택</button
+				>
+				<button type="button" onclick={() => (bulkSlots = [])}>선택 해제</button>
+				<span class="muted">{bulkSlots.length}개 선택</span>
+			</div>
+			<div class="bulk-grid" role="group" aria-label="배수를 변경할 베팅 칸">
+				{#each d.slots as slot, index}
+					<label class="bulk-option">
+						<input type="checkbox" bind:group={bulkSlots} value={index} />
+						<span>{index + 1}번 · {slot.name || '이름 없음'}<small>×{slot.odds}</small></span>
+					</label>
+				{/each}
+			</div>
+			<div class="form-inline">
+				<label
+					>원금 포함 배수<input
+						bind:value={bulkOdds}
+						inputmode="decimal"
+						placeholder="예: 2.50"
+					/></label
+				>
+				<button
+					type="button"
+					class="button-primary"
+					disabled={!bulkSlots.length || !DEALER_ODDS_PATTERN.test(bulkOdds.trim())}
+					onclick={applyBulkOdds}>선택한 칸에 적용</button
+				>
+			</div>
+			{#if bulkNote}<p role="status">{bulkNote}</p>{/if}
+		</div>
+	</details>
 	{#each d.slots as s, i}
 		<div class="slot-editor body-flow">
 			<div class="form-inline">
@@ -376,6 +434,30 @@
 </form>
 
 <style>
+	.bulk-editor {
+		margin-top: 12px;
+	}
+	.bulk-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+		gap: 8px;
+		max-height: 240px;
+		overflow: auto;
+	}
+	.editor .bulk-option {
+		display: flex;
+		align-items: center;
+		padding: 8px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		overflow-wrap: anywhere;
+	}
+	.editor .bulk-option input {
+		width: auto;
+	}
+	.bulk-option small {
+		display: block;
+	}
 	.editor.panel {
 		padding: var(--padding);
 	}

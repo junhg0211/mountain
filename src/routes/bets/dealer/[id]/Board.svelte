@@ -45,10 +45,11 @@
 					: ''
 				: labels[i]}
 			{@const verdict = marks[i] === 'W' ? '승리' : marks[i] === 'R' ? '반환' : '패배'}
+			{@const odds = d.slots[i]?.odds}
 			{@const areaName =
 				i < 0
 					? `${index + 1}번 영역 · 미연결`
-					: `${index + 1}번 영역 · ${i + 1}번 칸 · ${d.slots[i].name || '이름 없음'}`}
+					: `${index + 1}번 영역 · ${i + 1}번 칸 · ${d.slots[i].name || '이름 없음'} · ×${odds}`}
 			<g
 				role="button"
 				tabindex={off ? -1 : 0}
@@ -81,7 +82,8 @@
 								? '× '
 								: marks[i] === 'R'
 									? '↩ '
-									: ''}{label}</text
+									: ''}{label}{#if preview && odds}<tspan x={a.x} dy="1.15em">×{odds}</tspan
+							>{/if}</text
 					>{/if}
 			</g>
 		{/each}

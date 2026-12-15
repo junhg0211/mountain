@@ -1,4 +1,5 @@
 export const MAX_DEALER_SLOTS = 256;
+export const DEALER_ODDS_PATTERN = /^[1-9]\d{0,4}(\.\d{1,2})?$/;
 export type Slot = { name: string; odds: string; rules: string; color: string };
 export type Area = {
 	color?: string;
@@ -61,7 +62,7 @@ export function valid(d: Design) {
 			(s) =>
 				label(s.name) &&
 				typeof s.odds === 'string' &&
-				/^[1-9]\d{0,4}(\.\d{1,2})?$/.test(s.odds) &&
+				DEALER_ODDS_PATTERN.test(s.odds) &&
 				typeof s.rules === 'string' &&
 				/^[WLR]*$/.test(s.rules) &&
 				(d.manual || (s.rules.length === d.outcomes.length && s.rules.includes('W'))) &&
