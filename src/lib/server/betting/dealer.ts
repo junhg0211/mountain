@@ -75,6 +75,7 @@ export async function dealerView(actor: Actor, id: string) {
 	const profiles = await getGuildProfiles(g, [
 		...new Set([
 			String(row.owner_id),
+			u,
 			...r.bets.map((b) => b.user),
 			...history.flatMap((round) => round.bets.map((b) => b.user)),
 			...events.map((event) => event.user)

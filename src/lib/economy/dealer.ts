@@ -123,18 +123,18 @@ export function aggregate(bets: Stake[]) {
 	}
 	return [...sums.values()];
 }
+export function grossSlotPayout(slot: Slot, stake: bigint, mark: string) {
+	if (mark === 'W') return (stake * units(slot)) / 100n;
+	return mark === 'R' ? stake : 0n;
+}
+
 export function settle(d: Design, bets: Stake[], result: string) {
 	const marks = rules(d, result);
 	const players = new Map<string, { stake: bigint; gross: bigint }>();
 	let dealer = 0n;
 	for (const b of aggregate(bets)) {
 		const amount = BigInt(b.amount);
-		const gross =
-			marks[b.slot] === 'W'
-				? (amount * units(d.slots[b.slot])) / 100n
-				: marks[b.slot] === 'R'
-					? amount
-					: 0n;
+		const gross = grossSlotPayout(d.slots[b.slot], amount, marks[b.slot]);
 		const p = players.get(b.user) ?? { stake: 0n, gross: 0n };
 		p.stake += amount;
 		p.gross += gross;

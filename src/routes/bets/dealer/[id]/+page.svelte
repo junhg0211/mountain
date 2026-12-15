@@ -9,6 +9,7 @@
 		available,
 		exposures,
 		aggregate,
+		grossSlotPayout,
 		phases,
 		risk,
 		rules,
@@ -36,7 +37,7 @@
 	let chips = $state(['1', '5', '10', '50', '100']),
 		index = $state(0);
 	let now = $state(0);
-	let pending = $state<{ slot: number; value: string; key: string }[]>([]);
+	let pending = $state<{ seq: number; slot: number; value: string; key: string }[]>([]);
 	let left = $derived(r?.until ? Math.max(0, Math.ceil((r.until - (now || data.now)) / 1000)) : 0);
 	let open = $derived(r?.phase === 'open' && (!r.until || left > 0));
 	let closed = $derived(r?.phase === 'closed' || (r?.phase === 'open' && !open));
@@ -53,14 +54,21 @@
 			: null
 	);
 	const fmt = (v: bigint | string) => BigInt(v).toLocaleString('ko-KR') + ' ƒ';
-	function slotAvatars(bets: Stake[]) {
-		const urls = bets.slice(0, 3).flatMap(({ user }) => {
+	function slotAvatars(bets: Stake[], slot: number) {
+		const users = new Set<string>();
+		if (
+			open &&
+			pending.some((request) => request.seq === r.seq && request.slot === slot && request.value)
+		)
+			users.add(data.userId);
+		for (const bet of bets) users.add(bet.user);
+		const urls = [...users].slice(0, 3).flatMap((user) => {
 			const avatar = t.profiles[user]?.avatarUrl;
 			if (avatar) return [avatar];
 			if (!/^\d+$/.test(user)) return [];
 			return [`https://cdn.discordapp.com/embed/avatars/${(BigInt(user) >> 22n) % 6n}.png`];
 		});
-		return { urls, extra: bets.length - urls.length };
+		return { urls, extra: users.size - urls.length };
 	}
 	const signed = (amount: bigint) => (amount > 0n ? '+' : '') + fmt(amount);
 	const eventTime = new Intl.DateTimeFormat('ko-KR', {
@@ -124,7 +132,7 @@
 			result
 		}))
 			body.set(k, v);
-		if (slot >= 0) pending.push({ slot, key, value });
+		if (slot >= 0) pending.push({ seq: r.seq, slot, key, value });
 		else busy = true;
 		message = '';
 		try {
@@ -162,7 +170,7 @@
 							d,
 							r.bets.filter((b) => b.slot !== i || b.user !== data.userId)
 						) > BigInt(r.reserve);
-					const waiting = pending.filter((p) => p.slot === i);
+					const waiting = pending.filter((p) => p.seq === r.seq && p.slot === i);
 					const off =
 						!open ||
 						owner ||
@@ -293,7 +301,7 @@
 							labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.boardLabel))}
 							disabled={rows.map((x) => x.off)}
 							mine={rows.map((x) => r.phase !== 'void' && x.mine > 0n)}
-							avatars={r.phase === 'void' ? [] : rows.map((x) => slotAvatars(x.bets))}
+							avatars={r.phase === 'void' ? [] : rows.map((x) => slotAvatars(x.bets, x.i))}
 							{marks}
 						/>
 					{:else}
@@ -363,7 +371,7 @@
 					{/if}
 				</aside>
 			</div>
-			{#each pending as p}<p role="status">
+			{#each pending.filter((request) => request.seq === r.seq) as p}<p role="status">
 					{d.slots[p.slot]?.name} · {p.value ? '+' + fmt(p.value) : '취소'} 처리 중
 				</p>{/each}
 			<details>
@@ -536,62 +544,96 @@
 	{@const settlement = h.phase === 'settled' ? settle(d, h.bets, h.result) : null}
 	{@const outcomes = settlement ? rules(d, h.result) : ''}
 	{#if players.length}
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
-		<div
-			class="rules-table round-log"
-			role="region"
-			aria-label={`${h.seq}번째 판 참가자별 베팅과 정산`}
-			tabindex="0"
-		>
-			<table>
-				<thead
-					><tr>
-						<th scope="col">참가자</th><th scope="col">칸별 베팅 · 판정</th>
-						<th scope="col" class="align-end">총 베팅액</th>
-						<th scope="col" class="align-end">{settlement ? '실지급액' : '환불액'}</th>
-						<th scope="col" class="align-end">소각액</th><th scope="col" class="align-end"
-							>순손익</th
-						>
-					</tr></thead
-				>
-				<tbody>
-					{#each players as [user, bets] (user)}
-						{@const payout = settlement?.payouts.find((p) => p.user === user)}
-						{@const stake = total(bets)}
+		<div class="body-flow round-log">
+			<h3>칸별 베팅 내역</h3>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
+			<div
+				class="rules-table"
+				role="region"
+				aria-label={`${h.seq}번째 판 칸별 베팅 내역`}
+				tabindex="0"
+			>
+				<table>
+					<thead
+						><tr>
+							<th scope="col">참가자</th>
+							<th scope="col">베팅 칸</th>
+							<th scope="col" class="align-end">배수</th>
+							<th scope="col" class="align-end">베팅액</th>
+							<th scope="col">판정</th>
+							<th scope="col" class="align-end">{settlement ? '지급액 (소각 전)' : '환불액'}</th>
+						</tr></thead
+					>
+					<tbody>
+						{#each players as [user, bets] (user)}
+							{#each bets as bet (bet.slot)}
+								{@const slot = d.slots[bet.slot]}
+								{@const mark = outcomes[bet.slot]}
+								{@const amount = BigInt(bet.amount)}
+								<tr>
+									<th scope="row">{@render playerProfile(user)}</th>
+									<td>{slot.name}</td>
+									<td class="align-end amount">×{slot.odds}</td>
+									<td class="align-end amount">{fmt(amount)}</td>
+									<td
+										>{settlement
+											? mark === 'W'
+												? '승리'
+												: mark === 'R'
+													? '반환'
+													: '패배'
+											: '환불'}</td
+									>
+									<td class="align-end amount"
+										>{fmt(settlement ? grossSlotPayout(slot, amount, mark) : amount)}</td
+									>
+								</tr>
+							{/each}
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			<h3>참가자별 합계</h3>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
+			<div
+				class="rules-table"
+				role="region"
+				aria-label={`${h.seq}번째 판 참가자별 합계`}
+				tabindex="0"
+			>
+				<table>
+					<thead
+						><tr>
+							<th scope="col">참가자</th>
+							<th scope="col" class="align-end">총 베팅액</th>
+							<th scope="col" class="align-end">{settlement ? '실지급액' : '총 환불액'}</th>
+							<th scope="col" class="align-end">소각액</th>
+							<th scope="col" class="align-end">순손익</th>
+						</tr></thead
+					>
+					<tbody>
+						{#each players as [user, bets] (user)}
+							{@const payout = settlement?.payouts.find((p) => p.user === user)}
+							{@const stake = total(bets)}
+							<tr>
+								<th scope="row">{@render playerProfile(user)}</th>
+								<td class="align-end amount">{fmt(stake)}</td>
+								<td class="align-end amount">{fmt(payout?.net ?? stake)}</td>
+								<td class="align-end amount">{fmt(payout?.burn ?? 0n)}</td>
+								<td class="align-end amount">{signed(payout ? payout.net - stake : 0n)}</td>
+							</tr>
+						{/each}
 						<tr>
-							<th scope="row">{@render playerProfile(user)}</th>
-							<td class="bet-breakdown">
-								{#each bets as bet (bet.slot)}
-									<div>
-										<span>{d.slots[bet.slot].name} · ×{d.slots[bet.slot].odds}</span>
-										<span
-											>{fmt(bet.amount)} · {settlement
-												? outcomes[bet.slot] === 'W'
-													? '승리'
-													: outcomes[bet.slot] === 'R'
-														? '반환'
-														: '패배'
-												: '환불'}</span
-										>
-									</div>
-								{/each}
-							</td>
-							<td class="align-end amount">{fmt(stake)}</td>
-							<td class="align-end amount">{fmt(payout?.net ?? stake)}</td>
-							<td class="align-end amount">{fmt(payout?.burn ?? 0n)}</td>
-							<td class="align-end amount">{signed(payout ? payout.net - stake : 0n)}</td>
+							<th scope="row">{@render playerProfile(t.owner)} <span class="muted">딜러</span></th>
+							<td class="align-end">—</td><td class="align-end">—</td>
+							<td class="align-end amount">{fmt(settlement?.dealerBurn ?? 0n)}</td>
+							<td class="align-end amount"
+								>{signed(settlement ? settlement.dealer - settlement.dealerBurn : 0n)}</td
+							>
 						</tr>
-					{/each}
-					<tr>
-						<th scope="row">{@render playerProfile(t.owner)}</th>
-						<td>딜러</td><td class="align-end">—</td><td class="align-end">—</td>
-						<td class="align-end amount">{fmt(settlement?.dealerBurn ?? 0n)}</td>
-						<td class="align-end amount"
-							>{signed(settlement ? settlement.dealer - settlement.dealerBurn : 0n)}</td
-						>
-					</tr>
-				</tbody>
-			</table>
+					</tbody>
+				</table>
+			</div>
 		</div>
 	{:else}
 		<p class="muted">이 판에 정산하거나 환불할 베팅이 없습니다.</p>
@@ -695,17 +737,8 @@
 	.rules-table .amount {
 		white-space: nowrap;
 	}
-	.round-log .bet-breakdown {
-		min-width: 11rem;
-		white-space: normal;
-	}
-	.bet-breakdown div + div {
-		border-top: 1px solid var(--line);
-		margin-top: 8px;
-		padding-top: 8px;
-	}
-	.bet-breakdown span {
-		display: block;
+	.round-log {
+		margin-block-start: 12px;
 	}
 	.dealer .panel {
 		padding: var(--padding);
