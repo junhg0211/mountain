@@ -14,7 +14,8 @@
 		rules,
 		settle,
 		total,
-		type Round
+		type Round,
+		type Stake
 	} from '$lib/economy/dealer';
 	import Live from '$lib/components/CbpLive.svelte';
 	import '$lib/components/cbp.css';
@@ -52,6 +53,23 @@
 			: null
 	);
 	const fmt = (v: bigint | string) => BigInt(v).toLocaleString('ko-KR') + ' ƒ';
+	const signed = (amount: bigint) => (amount > 0n ? '+' : '') + fmt(amount);
+	const eventTime = new Intl.DateTimeFormat('ko-KR', {
+		timeZone: 'Asia/Seoul',
+		hour: '2-digit',
+		minute: '2-digit',
+		second: '2-digit',
+		hourCycle: 'h23'
+	});
+	function wagersByPlayer(bets: Stake[]) {
+		const players = new Map<string, Stake[]>();
+		for (const bet of aggregate(bets)) {
+			const wagers = players.get(bet.user) ?? [];
+			wagers.push(bet);
+			players.set(bet.user, wagers);
+		}
+		return [...players];
+	}
 	onMount(() => {
 		try {
 			const saved = JSON.parse(localStorage.getItem('dealer-chips') ?? 'null');
@@ -330,6 +348,9 @@
 				</div>
 			</details>
 			{#if r.phase === 'settled'}{@render receipt(r)}{/if}
+			{#if r.phase === 'settled' || r.phase === 'void'}
+				{@render roundLog(r)}
+			{/if}
 		</section>
 		{#if !t.ended && (owner || (data.canManage && active))}
 			<section class="panel body-flow">
@@ -408,12 +429,122 @@
 					</div>{/if}
 			</section>
 		{/if}
-		{#each t.history.filter((h) => h.seq !== r.seq) as h}<details class="panel">
-				<summary>{h.seq}번째 판 · {phases[h.phase]}</summary
-				>{#if h.phase === 'settled'}{@render receipt(h)}{/if}
-			</details>{/each}
+		{#if t.events.length}
+			<section class="panel body-flow">
+				<h2>이번 판 최근 행동</h2>
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
+				<div class="rules-table" role="region" aria-label="이번 판 최근 행동 표" tabindex="0">
+					<table>
+						<thead
+							><tr
+								><th scope="col">시간 (KST)</th><th scope="col">플레이어</th><th scope="col"
+									>행동</th
+								><th scope="col">베팅 칸</th><th scope="col" class="align-end">금액</th></tr
+							></thead
+						>
+						<tbody>
+							{#each t.events as event}
+								<tr>
+									<td><time datetime={event.at}>{eventTime.format(new Date(event.at))}</time></td>
+									<td>{@render playerProfile(event.user)}</td>
+									<td>{event.operation === 'bet' ? '베팅' : '베팅 취소'}</td>
+									<td>{d.slots[event.slot].name}</td>
+									<td class="align-end">{fmt(event.amount)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		{/if}
+		{@const pastRounds = t.history.filter((h) => h.seq !== r.seq)}
+		{#if pastRounds.length}
+			<section class="panel body-flow">
+				<h2>이전 라운드</h2>
+				{#each pastRounds as h (h.seq)}
+					<details>
+						<summary>{h.seq}번째 판 · {phases[h.phase]}</summary>
+						{#if h.phase === 'settled'}{@render receipt(h)}{/if}
+						{@render roundLog(h)}
+					</details>
+				{/each}
+			</section>
+		{/if}
 	{/if}
 </main>
+{#snippet playerProfile(user: string)}
+	<DiscordProfile
+		name={(t.profiles[user]?.username ?? user) + (user === data.userId ? ' (나)' : '')}
+		profile={t.profiles[user]}
+		userId={user}
+	/>
+{/snippet}
+{#snippet roundLog(h: Round)}
+	{@const players = wagersByPlayer(h.bets)}
+	{@const settlement = h.phase === 'settled' ? settle(d, h.bets, h.result) : null}
+	{@const outcomes = settlement ? rules(d, h.result) : ''}
+	{#if players.length}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
+		<div
+			class="rules-table round-log"
+			role="region"
+			aria-label={`${h.seq}번째 판 참가자별 베팅과 정산`}
+			tabindex="0"
+		>
+			<table>
+				<thead
+					><tr>
+						<th scope="col">참가자</th><th scope="col">칸별 베팅 · 판정</th>
+						<th scope="col" class="align-end">총 베팅액</th>
+						<th scope="col" class="align-end">{settlement ? '실지급액' : '환불액'}</th>
+						<th scope="col" class="align-end">소각액</th><th scope="col" class="align-end"
+							>순손익</th
+						>
+					</tr></thead
+				>
+				<tbody>
+					{#each players as [user, bets] (user)}
+						{@const payout = settlement?.payouts.find((p) => p.user === user)}
+						{@const stake = total(bets)}
+						<tr>
+							<th scope="row">{@render playerProfile(user)}</th>
+							<td class="bet-breakdown">
+								{#each bets as bet (bet.slot)}
+									<div>
+										<span>{d.slots[bet.slot].name} · ×{d.slots[bet.slot].odds}</span>
+										<span
+											>{fmt(bet.amount)} · {settlement
+												? outcomes[bet.slot] === 'W'
+													? '승리'
+													: outcomes[bet.slot] === 'R'
+														? '반환'
+														: '패배'
+												: '환불'}</span
+										>
+									</div>
+								{/each}
+							</td>
+							<td class="align-end amount">{fmt(stake)}</td>
+							<td class="align-end amount">{fmt(payout?.net ?? stake)}</td>
+							<td class="align-end amount">{fmt(payout?.burn ?? 0n)}</td>
+							<td class="align-end amount">{signed(payout ? payout.net - stake : 0n)}</td>
+						</tr>
+					{/each}
+					<tr>
+						<th scope="row">{@render playerProfile(t.owner)}</th>
+						<td>딜러</td><td class="align-end">—</td><td class="align-end">—</td>
+						<td class="align-end amount">{fmt(settlement?.dealerBurn ?? 0n)}</td>
+						<td class="align-end amount"
+							>{signed(settlement ? settlement.dealer - settlement.dealerBurn : 0n)}</td
+						>
+					</tr>
+				</tbody>
+			</table>
+		</div>
+	{:else}
+		<p class="muted">이 판에 정산하거나 환불할 베팅이 없습니다.</p>
+	{/if}
+{/snippet}
 {#snippet receipt(h: Round)}
 	{@const s = settle(d, h.bets, h.result)}
 	{@const p = s.payouts.find((p) => p.user === data.userId)}
@@ -484,6 +615,24 @@
 	}
 	.rules-table td:nth-child(2) {
 		white-space: nowrap;
+	}
+	.rules-table .align-end {
+		text-align: end;
+	}
+	.rules-table .amount {
+		white-space: nowrap;
+	}
+	.round-log .bet-breakdown {
+		min-width: 11rem;
+		white-space: normal;
+	}
+	.bet-breakdown div + div {
+		border-top: 1px solid var(--line);
+		margin-top: 8px;
+		padding-top: 8px;
+	}
+	.bet-breakdown span {
+		display: block;
 	}
 	.dealer .panel {
 		padding: var(--padding);

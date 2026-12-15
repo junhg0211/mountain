@@ -48,11 +48,38 @@ export async function dealerView(actor: Actor, id: string) {
 	const [row] = await db`SELECT * FROM dealer_tables WHERE guild_id=${g} AND id=${id}`;
 	if (!row) return null;
 	const r = expire(JSON.parse(row.snapshot));
-	const profiles = await getGuildProfiles(g, [
-		...new Set([String(row.owner_id), ...r.bets.map((b) => b.user)])
+	const [historyRows, eventRows] = await Promise.all([
+		db`SELECT payload FROM dealer_events WHERE guild_id=${g} AND table_id=${id} AND operation IN ('settle','void') ORDER BY sequence DESC LIMIT 10`,
+		db`SELECT actor_id, operation, payload, UNIX_TIMESTAMP(created_at) AS epoch
+			FROM dealer_events WHERE guild_id=${g} AND table_id=${id} AND sequence=${r.seq}
+			AND operation IN ('bet','undo') ORDER BY created_at DESC, request_id DESC LIMIT 50`
 	]);
-	const history =
-		await db`SELECT payload FROM dealer_events WHERE guild_id=${g} AND table_id=${id} AND operation IN ('settle','void') ORDER BY sequence DESC LIMIT 10`;
+	const history = Array.from(
+		historyRows as { payload: string }[],
+		(h) => JSON.parse(h.payload) as Round
+	);
+	const events = Array.from(
+		eventRows as { actor_id: string; operation: 'bet' | 'undo'; payload: string; epoch: string }[],
+		(event) => {
+			const payload = JSON.parse(event.payload) as Pick<Stake, 'slot' | 'amount'> | Stake[];
+			const bets = Array.isArray(payload) ? payload : [payload];
+			return {
+				user: String(event.actor_id),
+				operation: event.operation,
+				slot: bets[0].slot,
+				amount: String(bets.reduce((sum, bet) => sum + BigInt(bet.amount), 0n)),
+				at: new Date(Number(event.epoch) * 1000).toISOString()
+			};
+		}
+	);
+	const profiles = await getGuildProfiles(g, [
+		...new Set([
+			String(row.owner_id),
+			...r.bets.map((b) => b.user),
+			...history.flatMap((round) => round.bets.map((b) => b.user)),
+			...events.map((event) => event.user)
+		])
+	]);
 	return {
 		r,
 		design: JSON.parse(row.design) as Design,
@@ -60,7 +87,8 @@ export async function dealerView(actor: Actor, id: string) {
 		ended: !!Number(row.ended),
 		balance: String(await readWallet(db, g, u)),
 		profiles: Object.fromEntries(profiles),
-		history: Array.from(history as { payload: string }[], (h) => JSON.parse(h.payload) as Round)
+		history,
+		events
 	};
 }
 export async function dealerAction(actor: Actor, id: string, form: FormData) {
