@@ -53,6 +53,15 @@
 			: null
 	);
 	const fmt = (v: bigint | string) => BigInt(v).toLocaleString('ko-KR') + ' ƒ';
+	function slotAvatars(bets: Stake[]) {
+		const urls = bets.slice(0, 3).flatMap(({ user }) => {
+			const avatar = t.profiles[user]?.avatarUrl;
+			if (avatar) return [avatar];
+			if (!/^\d+$/.test(user)) return [];
+			return [`https://cdn.discordapp.com/embed/avatars/${(BigInt(user) >> 22n) % 6n}.png`];
+		});
+		return { urls, extra: bets.length - urls.length };
+	}
 	const signed = (amount: bigint) => (amount > 0n ? '+' : '') + fmt(amount);
 	const eventTime = new Intl.DateTimeFormat('ko-KR', {
 		timeZone: 'Asia/Seoul',
@@ -284,6 +293,7 @@
 							labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.boardLabel))}
 							disabled={rows.map((x) => x.off)}
 							mine={rows.map((x) => r.phase !== 'void' && x.mine > 0n)}
+							avatars={r.phase === 'void' ? [] : rows.map((x) => slotAvatars(x.bets))}
 							{marks}
 						/>
 					{:else}

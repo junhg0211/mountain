@@ -6,6 +6,7 @@
 		labels = [],
 		disabled = [],
 		mine = [],
+		avatars = [],
 		marks = '',
 		preview = false,
 		selected = -1,
@@ -17,6 +18,7 @@
 		labels?: string[];
 		disabled?: boolean[];
 		mine?: boolean[];
+		avatars?: { urls: string[]; extra: number }[];
 		marks?: string;
 		preview?: boolean;
 		selected?: number;
@@ -27,6 +29,7 @@
 	let renderedHeight = $state(0);
 	const scale = $derived(Math.min(renderedWidth / d.width, renderedHeight / d.height));
 	const labelSize = $derived(scale > 0 ? Math.max(d.width / 60, 14 / scale) : d.width / 60);
+	const avatarSize = $derived(scale > 0 ? 13 / scale : d.width / 70);
 </script>
 
 <div class="board-frame" class:preview class:result-preview={preview && Boolean(toggleMark)}>
@@ -48,6 +51,7 @@
 			{@const bulkSelected = selectedSlots?.includes(i) ?? false}
 			{@const verdict = marks[i] === 'W' ? '승리' : marks[i] === 'R' ? '반환' : '패배'}
 			{@const odds = d.slots[i]?.odds}
+			{@const people = preview ? undefined : avatars[i]}
 			{@const label = preview ? (!toggleMark ? odds : '') : labels[i]}
 			{@const areaName =
 				i < 0
@@ -95,6 +99,34 @@
 									? '↩ '
 									: ''}{label}</text
 					>{/if}
+				{#if people?.urls.length}
+					{@const step = avatarSize * 0.83}
+					{@const width =
+						avatarSize + step * (people.urls.length - 1) + (people.extra ? avatarSize * 1.25 : 0)}
+					{@const start = a.x - width / 2}
+					{@const top = a.y + labelSize * 0.7}
+					<g class="slot-avatars" aria-hidden="true">
+						{#each people.urls as url, index}
+							{@const x = start + index * step}
+							<circle cx={x + avatarSize / 2} cy={top + avatarSize / 2} r={avatarSize / 2} />
+							<image
+								href={url}
+								{x}
+								y={top}
+								width={avatarSize}
+								height={avatarSize}
+								preserveAspectRatio="xMidYMid slice"
+							/>
+						{/each}
+						{#if people.extra}
+							<text
+								x={start + width - avatarSize * 0.55}
+								y={top + avatarSize / 2}
+								font-size={avatarSize * 0.78}>+{people.extra}</text
+							>
+						{/if}
+					</g>
+				{/if}
 			</g>
 		{/each}
 	</svg>
@@ -211,6 +243,18 @@
 	}
 	.preview text {
 		opacity: 0.28;
+	}
+	.slot-avatars {
+		pointer-events: none;
+		fill-opacity: 1;
+	}
+	.slot-avatars circle {
+		fill: #22303c;
+		stroke: #f1f5f9;
+		vector-effect: non-scaling-stroke;
+	}
+	.slot-avatars image {
+		clip-path: circle(48%);
 	}
 	.preview g:is(.selected, .bulk-selected, :hover, :focus-visible) text {
 		opacity: 1;
