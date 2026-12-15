@@ -233,7 +233,9 @@
 					>{t.ended ? '게임 종료' : closed ? '베팅 마감' : phases[r.phase]}</span
 				>
 			</div>
-			{#if open && r.until}<strong>마감까지 {left}초</strong>{/if}
+			<strong style:visibility={open && r.until ? 'visible' : 'hidden'}>
+				마감까지 {left}초
+			</strong>
 			<div class="metrics">
 				<div>전체 판돈<strong>{fmt(total(r.bets))}</strong></div>
 				<div>내 잔액<strong>{fmt(t.balance)}</strong></div>
