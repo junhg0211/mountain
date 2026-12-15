@@ -1,6 +1,14 @@
 import type { RESTPostAPIChannelMessageJSONBody } from 'discord.js';
 import { getNotificationChannel, getNotificationChannels } from '$lib/server/db/guild-settings';
 
+export interface TransactionNotificationOptions {
+	/**
+	 * Users who need to notice this transaction. Mentions remain opt-in so routine
+	 * activity-log messages do not create unnecessary Discord notifications.
+	 */
+	mentionUserIds?: readonly string[];
+}
+
 export async function sendBotRestartNotifications(): Promise<void> {
 	if (!process.env.BOT_TOKEN) return;
 
@@ -35,9 +43,14 @@ export async function sendBotRestartNotifications(): Promise<void> {
 	}
 }
 
-export async function sendTransactionNotification(guildId: string, content: string): Promise<void> {
+export async function sendTransactionNotification(
+	guildId: string,
+	content: string,
+	options: TransactionNotificationOptions = {}
+): Promise<void> {
 	const channelId = await getNotificationChannel(guildId);
 	if (!channelId || !process.env.BOT_TOKEN) return;
+	const mentionUserIds = [...new Set(options.mentionUserIds ?? [])];
 	const inlineContent = content
 		.split(/\r?\n/)
 		.map((line) => line.trim())
@@ -51,7 +64,13 @@ export async function sendTransactionNotification(guildId: string, content: stri
 				Authorization: `Bot ${process.env.BOT_TOKEN}`,
 				'Content-Type': 'application/json'
 			},
-			body: JSON.stringify({ content: inlineContent, allowed_mentions: { parse: [] } })
+			body: JSON.stringify({
+				content: inlineContent,
+				allowed_mentions: {
+					parse: [],
+					...(mentionUserIds.length ? { users: mentionUserIds } : {})
+				}
+			})
 		});
 		if (!response.ok) throw new Error(`Discord message request failed (${response.status}).`);
 	} catch (error) {

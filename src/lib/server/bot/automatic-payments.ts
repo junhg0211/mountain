@@ -9,9 +9,19 @@ async function tick() {
 	running = true;
 	try {
 		const subscriptions = await processDueRoleSubscriptions();
-		for (const item of subscriptions) await sendTransactionNotification(item.guildId, `🎨 **역할 구독 갱신**\n사용자: <@${item.userId}>\n금액: **${item.amount}**`);
+		for (const item of subscriptions)
+			await sendTransactionNotification(
+				item.guildId,
+				`🎨 **역할 구독 갱신**\n사용자: <@${item.userId}>\n금액: **${item.amount}**`,
+				{ mentionUserIds: [item.userId] }
+			);
 		const transfers = await processDueScheduledTransfers();
-		for (const item of transfers) await sendTransactionNotification(item.guildId, `🔁 **자동 송금**\n보낸 사용자: <@${item.senderId}>\n받는 사용자: <@${item.recipientId}>\n금액: **${item.amount}**`);
+		for (const item of transfers)
+			await sendTransactionNotification(
+				item.guildId,
+				`🔁 **자동 송금**\n보낸 사용자: <@${item.senderId}>\n받는 사용자: <@${item.recipientId}>\n금액: **${item.amount}**`,
+				{ mentionUserIds: [item.senderId, item.recipientId] }
+			);
 	} catch (error) {
 		console.error('Automatic payment scheduler failed:', error);
 	} finally {

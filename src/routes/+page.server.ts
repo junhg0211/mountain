@@ -412,7 +412,8 @@ export const actions: Actions = {
 			await transferBalance(guildId, membership.user.id, recipientId, amount);
 			await sendTransactionNotification(
 				guildId,
-				`💸 **송금**\n보낸 사용자: <@${membership.user.id}>\n받는 사용자: <@${recipientId}>\n금액: **${formatMoneyDisplay(amount)}**`
+				`💸 **송금**\n보낸 사용자: <@${membership.user.id}>\n받는 사용자: <@${recipientId}>\n금액: **${formatMoneyDisplay(amount)}**`,
+				{ mentionUserIds: [recipientId] }
 			);
 			redirectToDashboard(cookies, guildId, `${formatMoneyDisplay(amount)} 송금이 완료됐습니다.`);
 		} catch (error) {

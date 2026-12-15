@@ -124,7 +124,8 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		};
 		await sendTransactionNotification(
 			interaction.guildId,
-			`💸 **송금**\n보낸 사용자: <@${interaction.user.id}>\n받는 사용자: <@${recipient.id}>\n금액: **${formatMoneyDisplay(amount)} ${currencyUnit}**`
+			`💸 **송금**\n보낸 사용자: <@${interaction.user.id}>\n받는 사용자: <@${recipient.id}>\n금액: **${formatMoneyDisplay(amount)} ${currencyUnit}**`,
+			{ mentionUserIds: [recipient.id] }
 		);
 		await interaction.reply({ content: success[language], flags: MessageFlags.Ephemeral });
 	} catch (error) {

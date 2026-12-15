@@ -181,7 +181,8 @@ async function handleAdjustment(cookies: Cookies, request: Request, type: Balanc
 		const balance = await adjustBalance(guildId, targetId, amount, type);
 		await sendTransactionNotification(
 			guildId,
-			`🏦 **${type === 'mint' ? 'Mint · 발행' : 'Burn · 소각'}**\n대상: <@${targetId}>\n금액: **${formatMoneyDisplay(amount)}**\n처리 관리자: <@${user.id}>\n처리 후 잔액: **${formatMoneyDisplay(balance)}**`
+			`🏦 **${type === 'mint' ? 'Mint · 발행' : 'Burn · 소각'}**\n대상: <@${targetId}>\n금액: **${formatMoneyDisplay(amount)}**\n처리 관리자: <@${user.id}>\n처리 후 잔액: **${formatMoneyDisplay(balance)}**`,
+			{ mentionUserIds: [targetId] }
 		);
 		return {
 			success: true,
@@ -270,7 +271,11 @@ export const actions: Actions = {
 		if (!member || member.user.bot) return fail(400, { message: '같은 서버의 사용자를 선택해 주세요.' });
 		try {
 			const result = await redeemAndBurn({ guildId, userId: targetId, administratorId: user.id, tokenAmount, fiatAmount, referenceNumber, notes });
-			await sendTransactionNotification(guildId, `🏦 **Reserve-linked burn · 준비금 연계 소각**\n대상: <@${targetId}>\n소각: **${formatMoneyDisplay(tokenAmount)}**\n장부상 준비금 차감: **${formatMoneyDisplay(result.fiatAmount)}**\n처리 관리자: <@${user.id}>`).catch(console.error);
+			await sendTransactionNotification(
+				guildId,
+				`🏦 **Reserve-linked burn · 준비금 연계 소각**\n대상: <@${targetId}>\n소각: **${formatMoneyDisplay(tokenAmount)}**\n장부상 준비금 차감: **${formatMoneyDisplay(result.fiatAmount)}**\n처리 관리자: <@${user.id}>`,
+				{ mentionUserIds: [targetId] }
+			).catch(console.error);
 			return {
 				success: true,
 				profile: discordMemberProfile(guildId, member),
