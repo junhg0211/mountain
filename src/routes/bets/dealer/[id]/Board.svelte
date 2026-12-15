@@ -44,7 +44,11 @@
 				data-mark={marks[i]}
 			>
 				<title>{d.slots[i]?.name ?? a.color}</title>
-				<path d={a.path} style:fill={preview ? a.color : undefined} />
+				<path
+					d={a.path}
+					transform={a.matrix ? `matrix(${a.matrix.join(' ')})` : undefined}
+					style:fill={preview ? a.color : undefined}
+				/>
 				<text x={a.x} y={a.y} font-size={d.width / 60}
 					>{marks[i] === 'W'
 						? '✓ '

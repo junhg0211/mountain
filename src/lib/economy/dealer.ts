@@ -1,5 +1,11 @@
 export type Slot = { name: string; odds: string; rules: string; color: string };
-export type Area = { color: string; path: string; x: number; y: number };
+export type Area = {
+	color: string;
+	path: string;
+	x: number;
+	y: number;
+	matrix?: [number, number, number, number, number, number];
+};
 export type Design = {
 	title: string;
 	manual: boolean;
@@ -73,6 +79,10 @@ export function valid(d: Design) {
 						/^[Mm][MmLlHhVvZzCcSsQqTtAa0-9., +Ee-]+$/.test(a.path) &&
 						Number.isFinite(a.x) &&
 						Number.isFinite(a.y) &&
+						(a.matrix === undefined ||
+							(Array.isArray(a.matrix) &&
+								a.matrix.length === 6 &&
+								a.matrix.every(Number.isFinite))) &&
 						d.slots.some((s) => s.color === a.color)
 				) &&
 				new Set(d.slots.map((s) => s.color)).size === d.slots.length &&

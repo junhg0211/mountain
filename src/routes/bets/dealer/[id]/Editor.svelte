@@ -95,9 +95,7 @@
 				칸에서 색상을 연결하세요.
 			</p>
 			<p class="muted">배경은 JPEG 1 MiB 또는 SVG 256 KiB · 가로 2048px 이하 · 1:1 ~ 2:1</p>
-			<p class="muted">
-				같은 비율의 SVG 도면 · 원점 0,0 · 단색 HEX 또는 RGB 채우기 · 변환은 경로에 적용 후 저장
-			</p>
+			<p class="muted">같은 비율의 SVG 도면 · 원점 0,0 · 단색 HEX 또는 RGB 채우기</p>
 		</div>
 		<div class="form-inline">
 			<a class="quiet-link" download="background.svg" href={svgFile(sampleBackground)}

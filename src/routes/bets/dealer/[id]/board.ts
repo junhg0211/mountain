@@ -12,8 +12,19 @@ export async function background(file: File) {
 		file.size > (file.type === 'image/jpeg' ? 1048576 : 262144)
 	)
 		throw Error();
+	let source: Blob = file;
+	if (file.type === 'image/svg+xml') {
+		const svg = readSvg(await file.text());
+		const box = svg.viewBox.baseVal;
+		if (box.width > 0 && box.height > 0) {
+			const width = Math.min(2048, Math.round(box.width));
+			svg.setAttribute('width', String(width));
+			svg.setAttribute('height', String(Math.round((width * box.height) / box.width)));
+		}
+		source = new Blob([new XMLSerializer().serializeToString(svg)], { type: file.type });
+	}
 	const img = new Image();
-	img.src = URL.createObjectURL(file);
+	img.src = URL.createObjectURL(source);
 	try {
 		await img.decode();
 		const width = img.naturalWidth,
@@ -25,7 +36,7 @@ export async function background(file: File) {
 		const ctx = c.getContext('2d')!;
 		ctx.fillStyle = '#161e27';
 		ctx.fillRect(0, 0, width, height);
-		ctx.drawImage(img, 0, 0);
+		ctx.drawImage(img, 0, 0, width, height);
 		for (const q of [0.9, 0.75, 0.55, 0.35]) {
 			const image = c.toDataURL('image/jpeg', q);
 			if (image.length < 360000) return { width, height, image, areas: [] };
@@ -34,6 +45,26 @@ export async function background(file: File) {
 	} finally {
 		URL.revokeObjectURL(img.src);
 	}
+}
+function readSvg(source: string): SVGSVGElement {
+	const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+	if (!(doc.documentElement instanceof SVGSVGElement)) throw Error();
+	return doc.documentElement;
+}
+
+function areaMatrix(el: Element) {
+	let matrix = new DOMMatrix();
+	for (let node: Element | null = el; node; node = node.parentElement) {
+		if (!node.hasAttribute('transform')) continue;
+		if (!(node instanceof SVGGraphicsElement)) throw Error();
+		const transforms = node.transform.baseVal;
+		if (!transforms.numberOfItems) throw Error();
+		for (let i = transforms.numberOfItems - 1; i >= 0; i--) {
+			const { a, b, c, d, e, f } = transforms.getItem(i).matrix;
+			matrix = new DOMMatrix([a, b, c, d, e, f]).multiply(matrix);
+		}
+	}
+	return matrix;
 }
 function solidColor(fill: string) {
 	const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(fill);
@@ -50,24 +81,25 @@ function solidColor(fill: string) {
 
 export async function layout(file: File, d: Design) {
 	if (file.size > 262144) throw Error();
-	const doc = new DOMParser().parseFromString(await file.text(), 'image/svg+xml');
-	const svg = doc.documentElement as unknown as SVGSVGElement;
+	const svg = readSvg(await file.text());
 	const v = svg.viewBox.baseVal;
 	if (
 		!v.width ||
 		v.x ||
 		v.y ||
 		v.width * d.height !== v.height * d.width ||
-		svg.querySelector('style,use,image,transform,text,[transform],mask,clipPath')
+		svg.querySelector('svg,style,use,image,text,mask,clipPath')
 	)
 		throw Error();
 	const inlineFills = new Map<Element, string>();
 	for (const el of [svg, ...svg.querySelectorAll('[style]')]) {
 		const style = el.getAttribute('style');
 		if (!style?.trim()) continue;
-		const match = /^\s*fill\s*:\s*([^;]+?)\s*;?\s*$/i.exec(style);
-		if (!match) throw Error();
-		inlineFills.set(el, match[1].trim().toLowerCase());
+		for (const declaration of style.split(';')) {
+			const match = /^\s*fill\s*:\s*(.+?)\s*$/i.exec(declaration);
+			if (match) inlineFills.set(el, match[1].toLowerCase());
+			if (/^\s*transform\s*:/i.test(declaration)) throw Error();
+		}
 	}
 	const areas: Area[] = [];
 	for (const el of svg.querySelectorAll('path,rect,circle,ellipse,polygon')) {
@@ -114,9 +146,20 @@ export async function layout(file: File, d: Design) {
 		p.setAttribute('d', path);
 		const len = p.getTotalLength();
 		if (!len || !Number.isFinite(len)) throw Error();
-		const points = Array.from({ length: 101 }, (_, i) => p.getPointAtLength((len * i) / 100));
+		const matrix = areaMatrix(el);
+		const points = Array.from({ length: 101 }, (_, i) =>
+			matrix.transformPoint(p.getPointAtLength((len * i) / 100))
+		);
 		const mid = (a: number[]) => (Math.min(...a) + Math.max(...a)) / 2;
-		areas.push({ color, path, x: mid(points.map((a) => a.x)), y: mid(points.map((a) => a.y)) });
+		areas.push({
+			color,
+			path,
+			x: mid(points.map((a) => a.x)),
+			y: mid(points.map((a) => a.y)),
+			matrix: matrix.isIdentity
+				? undefined
+				: [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]
+		});
 	}
 	if (!areas.length || areas.length > 512) throw Error();
 	return { areas, width: v.width, height: v.height };
