@@ -36,6 +36,21 @@ export function formatSignificantDigits(value: string | number | bigint, signifi
 	return `${negative ? '-' : ''}${trimDecimal(result)}`;
 }
 
+/** Compact whole-unit amounts, with at most three significant digits. */
+export function formatCompactWholeAmount(amount: bigint): string {
+	const rounded = formatSignificantDigits(amount, 3);
+	const sign = rounded.startsWith('-') ? '-' : '';
+	const digits = rounded.slice(sign.length);
+	const group = Math.floor((digits.length - 1) / 3);
+	if (group === 0) return rounded;
+	const suffix = ['', 'k', 'M', 'B', 'Tr', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'][group];
+	const end = digits.length - group * 3;
+	const leading = digits.slice(0, end);
+	const fraction = digits.slice(end, 3).replace(/0+$/, '');
+	const mantissa = fraction ? `${leading}.${fraction}` : leading;
+	return `${sign}${mantissa}${suffix ?? `e${group * 3}`}`;
+}
+
 function trimDecimal(value: string): string {
 	const trimmed = value.replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
 	return trimmed.replace(/^0+(?=\d)/, '') || '0';

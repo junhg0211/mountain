@@ -77,11 +77,13 @@
 		display: block;
 		width: 100%;
 		height: auto;
-		max-height: min(70vh, 640px);
+		max-height: min(50vh, 400px);
 		border-radius: 12px;
+		-webkit-user-select: none;
+		user-select: none;
 	}
 	.preview svg {
-		max-height: min(55vh, 420px);
+		max-height: min(45vh, 360px);
 	}
 	g {
 		fill: #a0efc6;

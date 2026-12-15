@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatCompactWholeAmount } from '$lib/economy/money-display';
 	import Verdict from './Verdict.svelte';
 	import { deserialize } from '$app/forms';
 	import { invalidate } from '$app/navigation';
@@ -133,6 +134,7 @@
 						(undo && (!mine || waiting.length > 0)) ||
 						waiting.some((p) => !p.value) ||
 						(!undo && (!/^[1-9]\d{0,19}$/.test(chips[index]) || BigInt(chips[index]) > room));
+					const stake = total(bets);
 					return {
 						room,
 						s,
@@ -141,7 +143,8 @@
 						blocked,
 						off,
 						waiting,
-						label: fmt(total(bets)),
+						label: fmt(stake),
+						boardLabel: formatCompactWholeAmount(stake),
 						bets: aggregate(bets)
 					};
 				})
@@ -237,7 +240,7 @@
 				<Board
 					{d}
 					click={play}
-					labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.label))}
+					labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.boardLabel))}
 					disabled={rows.map((x) => x.off)}
 					{marks}
 				/>
