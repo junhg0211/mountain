@@ -74,13 +74,20 @@
 				</div>
 				<small>{data.startDate} ~ {data.endDate}</small>
 			</div>
-			<p class="description">메시지 1개와 음성 참여 45초를 각각 참여 점수 1점으로 계산합니다.</p>
+			<p class="description">
+				메시지 1개와 음성 참여 45초를 각각 참여 점수 1점으로 계산합니다.
+				<br />
+				반응 횟수는 구성원별 집계가 시작된 이후의 기록을 표시합니다.
+			</p>
 			{#if data.ranking.length}
 				<div class="ranking">
 					<div class="row labels">
-						<span>순위</span><span>구성원</span><span>메시지</span><span>음성 참여</span><span
-							>참여 점수</span
-						>
+						<span>순위</span>
+						<span>구성원</span>
+						<span>메시지</span>
+						<span>반응 횟수</span>
+						<span>음성 참여</span>
+						<span>참여 점수</span>
 					</div>
 					{#each data.ranking as member}
 						<article class="row">
@@ -92,6 +99,7 @@
 								<span><b>{member.username}</b>{#if member.handle}<small>@{member.handle}</small>{/if}</span>
 							</div>
 							<span>{member.messageCount.toLocaleString()}개</span>
+							<span>{member.reactionCount.toLocaleString()}개</span>
 							<span>{formatDuration(member.voiceSeconds)}</span>
 							<strong>{member.participationScore.toLocaleString()}점</strong>
 						</article>
@@ -112,7 +120,7 @@
 				>
 			</div>
 			<p class="description">
-				선택한 기간에 메시지 작성과 음성 참여 기록이 모두 없는 현재 서버 구성원입니다.
+				선택한 기간에 메시지 작성, 반응, 음성 참여 기록이 없는 현재 서버 구성원입니다.
 			</p>
 			{#if !data.memberListAvailable}
 				<div class="empty">
@@ -260,9 +268,11 @@
 		overflow-x: auto;
 	}
 	.row {
-		min-width: 720px;
+		min-width: 800px;
 		display: grid;
-		grid-template-columns: 55px minmax(220px, 1.5fr) repeat(3, minmax(105px, 0.7fr));
+		grid-template-columns:
+			55px minmax(220px, 1.5fr) repeat(2, minmax(80px, 0.65fr))
+			minmax(155px, 1fr) minmax(80px, 0.65fr);
 		align-items: center;
 		gap: 14px;
 		padding: 13px 10px;

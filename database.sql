@@ -369,6 +369,7 @@ CREATE TABLE IF NOT EXISTS member_activity_daily (
     user_id VARCHAR(255) NOT NULL,
     activity_date DATE NOT NULL,
     message_count INT UNSIGNED NOT NULL DEFAULT 0,
+    reaction_count INT UNSIGNED NOT NULL DEFAULT 0,
     voice_seconds INT UNSIGNED NOT NULL DEFAULT 0,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (guild_id, user_id, activity_date),

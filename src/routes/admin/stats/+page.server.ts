@@ -4,8 +4,8 @@ import { getMemberActivityRanking, recentActivityDateRange } from '$lib/server/d
 import { canManageGuild } from '$lib/server/db/user-guilds';
 import { discordMemberProfile, getGuildMembers, getGuildProfiles } from '$lib/server/discord/users';
 import { selectGuildContext } from '$lib/server/guild-context';
-import { loadGuildActivityScores } from '$lib/server/guild-activity-scores';
-import { redirect } from '@sveltejs/kit';
+import { getGuildActivityAccess, readGuildActivityScores } from '$lib/server/guild-activity-scores';
+import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
 const DATE_PATTERN = /^[1-9]\d{3}-\d{2}-\d{2}$/;
@@ -41,10 +41,15 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 	let startDate = readDate(url.searchParams.get('start'), defaults.startDate);
 	let endDate = readDate(url.searchParams.get('end'), defaults.endDate);
 	if (startDate > endDate) [startDate, endDate] = [endDate, startDate];
+	if (selectedGuildId) {
+		const access = await getGuildActivityAccess(selectedGuildId, user.id);
+		if (access === 'forbidden') error(403, 'Discord 서버 관리 권한이 필요합니다.');
+		if (access === 'unavailable') error(503, 'Discord 서버 관리 권한을 확인할 수 없습니다.');
+	}
 	const [ranking, activityScores] = selectedGuildId
 		? await Promise.all([
 				getMemberActivityRanking(selectedGuildId, startDate, endDate),
-				loadGuildActivityScores(selectedGuildId, user.id, { startDate, endDate })
+				readGuildActivityScores(selectedGuildId, { startDate, endDate })
 			])
 		: ([[], null] as const);
 	const guildId = selectedGuildId;

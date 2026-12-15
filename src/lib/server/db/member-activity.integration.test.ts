@@ -59,6 +59,7 @@ integration(
 			expect(singleDay.scores[6]).toEqual(Array(48).fill(null));
 			const ranking = await getMemberActivityRanking(guildId, startDate, endDate);
 			expect(ranking[0].messageCount).toBe(10);
+			expect(ranking[0].reactionCount).toBe(0);
 		} finally {
 			await db`DELETE FROM guild_message_activity_half_hourly WHERE guild_id IN (${guildId}, ${otherGuildId})`;
 			await db`DELETE FROM users WHERE id=${userId}`;
@@ -76,6 +77,7 @@ integration('scores each member’s voice milestones and each distinct reaction'
 	const otherGuildId = randomUUID();
 	const first = randomUUID();
 	const second = randomUUID();
+	const reactionOnly = randomUUID();
 	const range = { startDate: '2026-05-03', endDate: '2026-05-04' };
 	const voice = (userId: string, seconds: number, end: string) =>
 		recordVoiceActivity(guildId, userId, seconds, new Date(end));
@@ -83,7 +85,10 @@ integration('scores each member’s voice milestones and each distinct reaction'
 		recordReactionActivity(guild, userId, 'fixture-message', emoji, new Date(time));
 
 	try {
-		await db`INSERT INTO users (id, username) VALUES (${first}, 'First'), (${second}, 'Second')`;
+		await db`
+			INSERT INTO users (id, username)
+			VALUES (${first}, 'First'), (${second}, 'Second'), (${reactionOnly}, 'Reaction only')
+		`;
 		await voice(first, 30, '2026-05-03T14:59:30Z');
 		await voice(second, 15, '2026-05-03T14:59:30Z');
 		expect((await getGuildActivityScores(guildId, range)).scores[6][47]).toBe(0);
@@ -99,6 +104,8 @@ integration('scores each member’s voice milestones and each distinct reaction'
 			react(first, '👍', '2026-05-03T15:30:40Z', otherGuildId)
 		]);
 		await react(first, '👍', '2026-05-03T16:00:00Z'); // Re-adding does not award more points.
+		await react(reactionOnly, '👍', '2026-05-03T16:40:00Z');
+		await react(reactionOnly, '😀', '2026-05-04T15:00:00Z'); // Tuesday in Seoul, outside the range.
 
 		const { scores } = await getGuildActivityScores(guildId, range);
 		expect(scores[6][47]).toBe(1);
@@ -107,11 +114,21 @@ integration('scores each member’s voice milestones and each distinct reaction'
 		const ranking = await getMemberActivityRanking(guildId, range.startDate, range.endDate);
 		expect(ranking[0].participationScore).toBe(3);
 		expect(ranking[1].participationScore).toBe(2);
+		expect(ranking.map((member) => [member.userId, member.reactionCount])).toEqual([
+			[second, 1],
+			[first, 2],
+			[reactionOnly, 1]
+		]);
+		expect(ranking[2].participationScore).toBe(0);
+		expect(
+			(await getMemberActivityRanking(otherGuildId, range.startDate, range.endDate))[0]
+				.reactionCount
+		).toBe(1);
 	} finally {
 		await db`DELETE FROM guild_activity_reactions WHERE guild_id IN (${guildId}, ${otherGuildId})`;
 		await db`DELETE FROM guild_activity_score_half_hourly WHERE guild_id IN (${guildId}, ${otherGuildId})`;
 		await db`DELETE FROM guild_message_activity_half_hourly WHERE guild_id=${guildId}`;
-		await db`DELETE FROM users WHERE id IN (${first}, ${second})`;
+		await db`DELETE FROM users WHERE id IN (${first}, ${second}, ${reactionOnly})`;
 		await closeDB();
 	}
 });

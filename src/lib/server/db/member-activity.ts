@@ -71,6 +71,11 @@ export async function recordReactionActivity(
 			VALUES (${guildId}, UNHEX(${key}))
 		`;
 		if (Number(reaction.affectedRows) === 1) {
+			await tx`
+				INSERT INTO member_activity_daily (guild_id, user_id, activity_date, reaction_count)
+				VALUES (${guildId}, ${userId}, ${koreanActivityDate(now)}, 1)
+				ON DUPLICATE KEY UPDATE reaction_count=reaction_count+1
+			`;
 			await addActivityScore(tx, guildId, REACTION_SCORE_POINTS, now);
 		}
 	});
@@ -172,6 +177,7 @@ export async function getMemberActivityRanking(
 	const rows = await db`
 		SELECT activity.user_id, users.username, users.avatar_url,
 			SUM(activity.message_count) AS message_count,
+			SUM(activity.reaction_count) AS reaction_count,
 			SUM(activity.voice_seconds) AS voice_seconds
 		FROM member_activity_daily activity
 		JOIN users ON users.id=activity.user_id
@@ -187,6 +193,7 @@ export async function getMemberActivityRanking(
 		username: String(row.username),
 		avatarUrl: row.avatar_url ? String(row.avatar_url) : null,
 		messageCount: Number(row.message_count),
+		reactionCount: Number(row.reaction_count),
 		voiceSeconds: Number(row.voice_seconds),
 		participationScore:
 			Number(row.message_count) + Math.floor(Number(row.voice_seconds) / VOICE_SCORE_SECONDS)
