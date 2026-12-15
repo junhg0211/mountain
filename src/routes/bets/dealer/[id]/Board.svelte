@@ -35,6 +35,7 @@
 		{#each d.areas as a}
 			{@const i = d.slots.findIndex((s) => s.color === a.color)}
 			{@const off = i < 0 || disabled[i]}
+			{@const label = preview ? (d.slots[i]?.name ?? a.color) : labels[i]}
 			<g
 				role="button"
 				tabindex={off ? -1 : 0}
@@ -55,15 +56,15 @@
 					transform={a.matrix ? `matrix(${a.matrix.join(' ')})` : undefined}
 					style:fill={preview ? a.color : undefined}
 				/>
-				<text x={a.x} y={a.y} font-size={labelSize}
-					>{marks[i] === 'W'
-						? '✓ '
-						: marks[i] === 'L'
-							? '× '
-							: marks[i] === 'R'
-								? '↩ '
-								: ''}{preview ? (d.slots[i]?.name ?? a.color) : labels[i]}</text
-				>
+				{#if label}<text x={a.x} y={a.y} font-size={labelSize}
+						>{marks[i] === 'W'
+							? '✓ '
+							: marks[i] === 'L'
+								? '× '
+								: marks[i] === 'R'
+									? '↩ '
+									: ''}{label}</text
+					>{/if}
 			</g>
 		{/each}
 	</svg>

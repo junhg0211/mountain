@@ -145,7 +145,7 @@
 						off,
 						waiting,
 						label: fmt(stake),
-						boardLabel: formatCompactWholeAmount(stake),
+						boardLabel: stake > 0n ? formatCompactWholeAmount(stake) : '',
 						bets: aggregate(bets)
 					};
 				})
