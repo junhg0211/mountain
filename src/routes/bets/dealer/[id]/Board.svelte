@@ -7,7 +7,8 @@
 		disabled = [],
 		marks = '',
 		preview = false,
-		selected = -1
+		selected = -1,
+		toggleMark = ''
 	}: {
 		d: Design;
 		click: (i: number) => void;
@@ -16,6 +17,7 @@
 		marks?: string;
 		preview?: boolean;
 		selected?: number;
+		toggleMark?: 'W' | 'R' | '';
 	} = $props();
 	let renderedWidth = $state(0);
 	let renderedHeight = $state(0);
@@ -36,12 +38,13 @@
 		<image href={d.image} width={d.width} height={d.height} preserveAspectRatio="xMidYMid meet" />
 		{#each d.areas as a, index}
 			{@const i = areaSlot(d.slots, a)}
-			{@const off = !preview && (i < 0 || disabled[i])}
+			{@const off = preview ? Boolean(toggleMark && i < 0) : i < 0 || disabled[i]}
 			{@const label = preview ? String(index + 1) : labels[i]}
 			<g
 				role="button"
 				tabindex={off ? -1 : 0}
 				aria-disabled={off}
+				aria-pressed={toggleMark && !off ? marks[i] === toggleMark : undefined}
 				aria-label={preview
 					? `영역 ${index + 1} · ${d.slots[i]?.name || '미연결'}`
 					: (d.slots[i]?.name ?? '') + ' ' + (labels[i] ?? '')}
@@ -52,7 +55,7 @@
 						if (!e.repeat) click(preview ? index : i);
 					}
 				}}
-				data-mark={preview ? undefined : marks[i]}
+				data-mark={marks[i]}
 				class:selected={preview && selected === index}
 				class:linked={preview && i >= 0}
 			>
@@ -129,6 +132,14 @@
 	.preview g.selected path {
 		stroke: var(--accent);
 		stroke-width: 2px;
+	}
+	.preview g[data-mark='W'] {
+		fill: #31eb91;
+		fill-opacity: 0.62;
+	}
+	.preview g[data-mark='R'] {
+		fill: #68aeff;
+		fill-opacity: 0.55;
 	}
 	text {
 		pointer-events: none;

@@ -41,8 +41,31 @@
 	let msg = $state(''),
 		busy = $state(false);
 	let selected = $state(0);
+	let mode = $state<'slot' | 'result'>('slot');
+	let outcome = $state(0);
+	let toggleMark = $state<'W' | 'R'>('W');
+	let editingResult = $derived(mode === 'result' && !d.manual && d.outcomes.length > 0);
+	let activeOutcome = $derived(Math.min(outcome, d.outcomes.length - 1));
+	let marks = $derived(
+		editingResult ? d.slots.map((slot) => slot.rules[activeOutcome] ?? 'L').join('') : ''
+	);
 	let remaining = $derived(d.areas.filter((a) => a.slot === null).length);
 	let linked = $derived(d.areas[selected]?.slot ?? -1);
+	function chooseArea(index: number) {
+		if (!editingResult) {
+			selected = index;
+			return;
+		}
+		const slot = d.slots[d.areas[index].slot ?? -1];
+		if (!slot) return;
+		const mark = slot.rules[activeOutcome] === toggleMark ? 'L' : toggleMark;
+		slot.rules = slot.rules.slice(0, activeOutcome) + mark + slot.rules.slice(activeOutcome + 1);
+	}
+	function addSlotForArea() {
+		if (!d.areas[selected] || d.slots.length >= MAX_DEALER_SLOTS) return;
+		d.areas[selected].slot = d.slots.length;
+		d.slots.push({ name: '', odds: '2', rules: 'L'.repeat(d.outcomes.length), color: '' });
+	}
 	function removeSlot(index: number) {
 		for (const area of d.areas) {
 			if (area.slot === index) area.slot = null;
@@ -70,6 +93,8 @@
 			} else
 				Object.assign(d, kind === 'background' ? await background(file) : await layout(file, d));
 			selected = 0;
+			outcome = 0;
+			mode = 'slot';
 		} catch (error) {
 			const input = kind === 'background' ? '배경' : kind === 'layout' ? '클릭 영역' : '설계';
 			const reason =
@@ -156,8 +181,60 @@
 				}}>보드 제거</button
 			>
 		</div>
-		{#if d.image}<Board {d} preview click={(index) => (selected = index)} {selected} />{/if}
-		{#if d.areas.length}
+		{#if d.areas.length && !d.manual}
+			<div class="form-inline" role="group" aria-label="보드 편집 모드">
+				<button
+					aria-pressed={!editingResult}
+					class:button-primary={!editingResult}
+					onclick={() => (mode = 'slot')}>베팅 칸 편집</button
+				>
+				<button
+					aria-pressed={editingResult}
+					class:button-primary={editingResult}
+					onclick={() => (mode = 'result')}>결과별 판정 편집</button
+				>
+			</div>
+		{/if}
+		{#if editingResult && d.areas.length}
+			<div class="form-inline">
+				<label
+					>편집할 결과
+					<select
+						value={String(activeOutcome)}
+						onchange={(event) => (outcome = Number(event.currentTarget.value))}
+					>
+						{#each d.outcomes as name, index}
+							<option value={String(index)}>{name || `결과 ${index + 1}`}</option>
+						{/each}
+					</select>
+				</label>
+				<button
+					aria-pressed={toggleMark === 'W'}
+					class:button-primary={toggleMark === 'W'}
+					onclick={() => (toggleMark = 'W')}>승리 토글</button
+				>
+				<button
+					aria-pressed={toggleMark === 'R'}
+					class:button-primary={toggleMark === 'R'}
+					onclick={() => (toggleMark = 'R')}>반환 토글</button
+				>
+			</div>
+			<p class="muted">
+				보드의 칸을 누르면 선택한 판정이 적용됩니다. 같은 판정을 한 번 더 누르면 패배로 돌아갑니다.
+				같은 칸에 연결된 도형은 함께 바뀝니다.
+			</p>
+		{/if}
+		{#if d.image}
+			<Board
+				{d}
+				preview
+				click={chooseArea}
+				selected={editingResult ? -1 : selected}
+				{marks}
+				toggleMark={editingResult ? toggleMark : ''}
+			/>
+		{/if}
+		{#if d.areas.length && !editingResult}
 			<p class="muted">
 				미리보기에서 도형을 선택하고 베팅 칸을 연결하세요. 미연결 영역 {remaining}개
 			</p>
@@ -184,7 +261,20 @@
 						{/each}
 					</select>
 				</label>
+				{#if linked < 0}
+					<button disabled={d.slots.length >= MAX_DEALER_SLOTS} onclick={addSlotForArea}
+						>이 영역에 새 칸 만들기</button
+					>
+				{/if}
 			</div>
+			{#if linked >= 0 && d.slots[linked]}
+				<div class="form-inline">
+					<label>칸 이름<input bind:value={d.slots[linked].name} maxlength="80" /></label>
+					<label
+						>원금 포함 배수<input bind:value={d.slots[linked].odds} inputmode="decimal" /></label
+					>
+				</div>
+			{/if}
 		{/if}
 	</div>
 </details>
