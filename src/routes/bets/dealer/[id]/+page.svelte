@@ -61,6 +61,15 @@
 		second: '2-digit',
 		hourCycle: 'h23'
 	});
+	let participantTotals = $derived(
+		r
+			? wagersByPlayer(r.bets)
+					.map(([user, bets]) => ({ user, amount: total(bets) }))
+					.sort((a, b) =>
+						a.amount === b.amount ? a.user.localeCompare(b.user) : a.amount > b.amount ? -1 : 1
+					)
+			: []
+	);
 	function wagersByPlayer(bets: Stake[]) {
 		const players = new Map<string, Stake[]>();
 		for (const bet of aggregate(bets)) {
@@ -261,56 +270,89 @@
 						onclick={() => (board = false)}>내역</button
 					>
 				</div>{/if}
-			{#if board && d.image}
-				{#if r.phase !== 'void' && rows.some((x) => x.mine > 0n)}
-					<p class="muted">
-						<span class="my-stake-swatch" aria-hidden="true"></span> 내 베팅이 있는 칸
-					</p>
-				{/if}
-				<Board
-					{d}
-					click={play}
-					labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.boardLabel))}
-					disabled={rows.map((x) => x.off)}
-					mine={rows.map((x) => r.phase !== 'void' && x.mine > 0n)}
-					{marks}
-				/>
-			{:else}
-				<div class="slots">
-					{#each rows as x}
-						<div>
-							<button
-								disabled={x.off}
-								onclick={() => play(x.i)}
-								data-mark={marks[x.i]}
-								class:my-stake={r.phase !== 'void' && x.mine > 0n}
-							>
-								<strong>{x.s.name}</strong>
-								<span>×{x.s.odds}</span>
-								<strong class="slot-total">{x.label}</strong>
-								{#if open && !owner}<span>추가 가능 {fmt(x.room)}</span>{/if}
-								{#if marks}<strong
-										>{marks[x.i] === 'W'
-											? '✓ 승리'
-											: marks[x.i] === 'R'
-												? '↩ 반환'
-												: '× 패배'}</strong
-									>{/if}
-								{#if x.blocked}취소 잠김{/if}
-							</button>
-							{#each x.bets as b}<p class="person">
-									<DiscordProfile
-										name={(t.profiles[b.user]?.username ?? b.user) +
-											(b.user === data.userId ? ' (나)' : '')}
-										profile={t.profiles[b.user]}
-										userId={b.user}
-									/>
-									<strong>{fmt(b.amount)}</strong>
-								</p>{/each}
+			<div class="betting-layout">
+				<div class="betting-main body-flow">
+					{#if board && d.image}
+						{#if r.phase !== 'void' && rows.some((x) => x.mine > 0n)}
+							<p class="muted">
+								<span class="my-stake-swatch" aria-hidden="true"></span> 내 베팅이 있는 칸
+							</p>
+						{/if}
+						<Board
+							{d}
+							click={play}
+							labels={rows.map((x) => (x.blocked ? '잠김' : x.waiting.length ? '…' : x.boardLabel))}
+							disabled={rows.map((x) => x.off)}
+							mine={rows.map((x) => r.phase !== 'void' && x.mine > 0n)}
+							{marks}
+						/>
+					{:else}
+						<div class="slots">
+							{#each rows as x}
+								<div>
+									<button
+										disabled={x.off}
+										onclick={() => play(x.i)}
+										data-mark={marks[x.i]}
+										class:my-stake={r.phase !== 'void' && x.mine > 0n}
+									>
+										<strong>{x.s.name}</strong>
+										<span>×{x.s.odds}</span>
+										<strong class="slot-total">{x.label}</strong>
+										{#if open && !owner}<span>추가 가능 {fmt(x.room)}</span>{/if}
+										{#if marks}<strong
+												>{marks[x.i] === 'W'
+													? '✓ 승리'
+													: marks[x.i] === 'R'
+														? '↩ 반환'
+														: '× 패배'}</strong
+											>{/if}
+										{#if x.blocked}취소 잠김{/if}
+									</button>
+									{#each x.bets as b}<p class="person">
+											<DiscordProfile
+												name={(t.profiles[b.user]?.username ?? b.user) +
+													(b.user === data.userId ? ' (나)' : '')}
+												profile={t.profiles[b.user]}
+												userId={b.user}
+											/>
+											<strong>{fmt(b.amount)}</strong>
+										</p>{/each}
+								</div>
+							{/each}
 						</div>
-					{/each}
+					{/if}
 				</div>
-			{/if}
+				<aside class="participant-stats compact-flow">
+					<div class="section-heading">
+						<h3>참가자 통계</h3>
+						<span class="muted">{participantTotals.length}명</span>
+					</div>
+					{#if participantTotals.length}
+						{#if r.phase === 'void'}<p class="muted">판 취소 전 베팅액</p>{/if}
+						<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
+						<div class="rules-table" role="region" aria-label="참가자 통계 표" tabindex="0">
+							<table>
+								<thead
+									><tr
+										><th scope="col">참가자</th><th scope="col" class="align-end">총 베팅액</th></tr
+									></thead
+								>
+								<tbody>
+									{#each participantTotals as { user, amount } (user)}
+										<tr class:own-total={user === data.userId}>
+											<th scope="row">{@render playerProfile(user)}</th>
+											<td class="align-end amount">{fmt(amount)}</td>
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					{:else}
+						<p class="muted">아직 베팅한 참가자가 없습니다.</p>
+					{/if}
+				</aside>
+			</div>
 			{#each pending as p}<p role="status">
 					{d.slots[p.slot]?.name} · {p.value ? '+' + fmt(p.value) : '취소'} 처리 중
 				</p>{/each}
@@ -579,6 +621,27 @@
 {/snippet}
 
 <style>
+	.betting-layout {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(230px, 29%);
+		gap: var(--gap);
+		align-items: start;
+	}
+	.participant-stats {
+		min-width: 0;
+		padding: 12px;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+	}
+	.participant-stats .own-total {
+		background: color-mix(in srgb, #9255d7 15%, var(--surface));
+	}
+	@media (max-width: 760px) {
+		.betting-layout {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
 	.my-stake-swatch {
 		display: inline-block;
 		width: 0.9em;
