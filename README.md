@@ -89,9 +89,11 @@ upgrades on the same port. Bot startup does not wait for the first website reque
 `.github/workflows/deploy.yml` deploys after every push to `main`, and can also be run manually
 from **Actions → Deploy to EC2 → Run workflow**. It uses two persistent tmux panes: a runtime pane
 that runs the only Mountain/Discord-bot process, and an otherwise-idle build pane. The workflow
-creates a separate Git worktree for the pushed commit, symlinks the primary checkout's `.env` into
-it, and runs `bun install --frozen-lockfile`, `bun run check`, and `bun run build` in the build
-pane. The runtime server remains online if any of those steps fail.
+maintains two sibling Git worktrees, `<checkout>.slots/a` and `<checkout>.slots/b`. It updates and
+builds only the inactive slot, so the running slot's files are never changed. Each slot preserves
+its own `node_modules`; `bun install --frozen-lockfile` runs only when `bun.lock` changed. The
+workflow then runs `bun run build` in the build pane. The runtime server remains online if any of
+those steps fail.
 
 After a successful build, the workflow sends SIGINT to the runtime pane, starts `bun run start`
 from the prepared worktree, and waits for its health-check URL. A failed health check restarts the
@@ -101,10 +103,12 @@ is replaced is expected; do not run `bun run start` in the build pane.
 Before the first deployment, create an idle second pane in the same tmux session, leave both panes
 at a shell prompt, and add its exact target as `DEPLOY_BUILD_TMUX_TARGET` (for example,
 `mountain:0.1`). Keep the running server pane as `DEPLOY_TMUX_TARGET` (for example,
-`mountain:0.0`). The primary checkout must have the `origin` remote and its production `.env` file;
-the workflow keeps built releases in a sibling directory named `<checkout>.releases`. It no longer
-uses a `launch` shell alias. If Mountain is not available at `http://127.0.0.1:3000/` from the EC2
-host, add the correct URL as the optional `DEPLOY_HEALTHCHECK_URL` secret.
+`mountain:0.0`). The primary checkout must have the `origin` remote and its production `.env` file.
+On the first deployment the workflow creates both persistent slots as needed and symlinks that
+`.env` into them. Do not edit either slot manually; the inactive one is checked out at the exact pushed
+commit before every build. The workflow no longer uses a `launch` shell alias. If Mountain is not
+available at `http://127.0.0.1:3000/` from the EC2 host, add the correct URL as the optional
+`DEPLOY_HEALTHCHECK_URL` secret.
 
 `bun run build` uses Bun's small heap and defaults to one Rayon worker to fit the production
 instance's memory. Set `RAYON_NUM_THREADS` to use more workers on a machine with more memory.

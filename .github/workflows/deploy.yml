@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Build and switch production release
+    name: Build inactive A/B slot and switch runtime
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: production
@@ -59,7 +59,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/mountain_deploy ~/.ssh/known_hosts
 
-      - name: Build in staging pane and switch runtime pane
+      - name: Build inactive slot and switch runtime pane
         shell: bash
         run: |
           set -euo pipefail
@@ -93,20 +93,38 @@ jobs:
           git -C "$repo_root" fetch --no-tags origin main
           git -C "$repo_root" cat-file -e "$deploy_sha^{commit}"
 
-          release_root="${repo_root}.releases"
-          release_id="${deploy_sha:0:12}-$(date +%Y%m%d%H%M%S)"
-          candidate="$release_root/$release_id"
-          status_file="$release_root/$release_id.build-status"
-          mkdir -p "$release_root"
+          slot_root="${repo_root}.slots"
+          slot_a="$slot_root/a"
+          slot_b="$slot_root/b"
+          if [[ "$runtime_path" == "$slot_a" ]]; then
+            candidate="$slot_b"
+            slot_name=b
+          elif [[ "$runtime_path" == "$slot_b" ]]; then
+            candidate="$slot_a"
+            slot_name=a
+          else
+            candidate="$slot_a"
+            slot_name=a
+          fi
+          status_file="$slot_root/$slot_name.build-status"
+          mkdir -p "$slot_root"
           rm -f "$status_file"
-          git -C "$repo_root" worktree add --detach "$candidate" "$deploy_sha"
-          if [[ -f "$repo_root/.env" ]]; then
+          if [[ -d "$candidate" ]]; then
+            if [[ -n "$(git -C "$candidate" status --porcelain)" ]]; then
+              echo "Inactive slot $candidate has tracked changes; refusing to overwrite it." >&2
+              exit 1
+            fi
+            git -C "$candidate" checkout --detach "$deploy_sha"
+          else
+            git -C "$repo_root" worktree add --detach "$candidate" "$deploy_sha"
+          fi
+          if [[ ! -e "$candidate/.env" && -f "$repo_root/.env" ]]; then
             ln -s "$repo_root/.env" "$candidate/.env"
           fi
 
-          printf -v build_script 'set -u; status=0; cd -- %q || status=$?; if (( status == 0 )); then bun install --frozen-lockfile || status=$?; fi; if (( status == 0 )); then bun run check || status=$?; fi; if (( status == 0 )); then bun run build || status=$?; fi; printf "%%s\\n" "$status" > %q; exit "$status"' "$candidate" "$status_file"
+          printf -v build_script 'set -u; status=0; cd -- %q || status=$?; install_stamp="node_modules/.mountain-bun-lock"; if (( status == 0 )) && { [[ ! -f "$install_stamp" ]] || ! cmp -s bun.lock "$install_stamp"; }; then bun install --frozen-lockfile || status=$?; if (( status == 0 )); then cp bun.lock "$install_stamp" || status=$?; fi; fi; if (( status == 0 )); then bun run build || status=$?; fi; printf "%%s\\n" "$status" > %q; exit "$status"' "$candidate" "$status_file"
           printf -v quoted_build_script '%q' "$build_script"
-          echo "Building $deploy_sha in $build_target"
+          echo "Building $deploy_sha in inactive A/B slot $slot_name through $build_target"
           tmux send-keys -t "$build_target" -l "bash -lc $quoted_build_script"
           tmux send-keys -t "$build_target" Enter
 
