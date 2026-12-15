@@ -15,6 +15,7 @@
 		rules,
 		settle,
 		total,
+		type DealerSlotUpdate,
 		type Round,
 		type Stake
 	} from '$lib/economy/dealer';
@@ -37,7 +38,10 @@
 	let chips = $state(['1', '5', '10', '50', '100']),
 		index = $state(0);
 	let now = $state(0);
-	let pending = $state<{ seq: number; slot: number; value: string; key: string }[]>([]);
+	let pending = $state<
+		{ seq: number; slot: number; value: string; key: string; acknowledged?: boolean }[]
+	>([]);
+	let slotUpdates = $state<Record<number, DealerSlotUpdate & { tableId: string }>>({});
 	let left = $derived(r?.until ? Math.max(0, Math.ceil((r.until - (now || data.now)) / 1000)) : 0);
 	let open = $derived(r?.phase === 'open' && (!r.until || left > 0));
 	let closed = $derived(r?.phase === 'closed' || (r?.phase === 'open' && !open));
@@ -115,13 +119,29 @@
 		const key = data.id + ':' + r?.seq;
 		if (key !== last) {
 			last = key;
+			for (const [slot, update] of Object.entries(slotUpdates)) {
+				if (update.tableId !== data.id || update.seq !== r?.seq) delete slotUpdates[Number(slot)];
+			}
 			result = '';
 			undo = false;
 			message = '';
 		}
 	});
+	function acceptSlotUpdate(id: string, update: DealerSlotUpdate) {
+		if (id !== data.id || !r || update.seq !== r.seq || update.revision <= (r.revision ?? 0))
+			return;
+		const previous = slotUpdates[update.slot];
+		if (
+			previous?.tableId === id &&
+			previous.seq === update.seq &&
+			previous.revision >= update.revision
+		)
+			return;
+		slotUpdates[update.slot] = { ...update, tableId: id };
+	}
 	async function send(op: string, value = '', slot = -1) {
 		const key = crypto.randomUUID();
+		const tableId = data.id;
 		const body = new FormData();
 		for (const [k, v] of Object.entries({
 			op,
@@ -148,7 +168,12 @@
 			if (response.type === 'failure') {
 				pending = pending.filter((p) => p.key !== key);
 				message = String(response.data?.message);
-			} else if (response.type !== 'success') message = '처리 여부를 확인해 주세요.';
+			} else if (response.type === 'success') {
+				const update = response.data?.slotUpdate as DealerSlotUpdate | undefined;
+				if (update) acceptSlotUpdate(tableId, update);
+				const request = pending.find((p) => p.key === key);
+				if (request) request.acknowledged = true;
+			} else message = '처리 여부를 확인해 주세요.';
 			await invalidate('cbp:live');
 		} catch {
 			message = '연결이 끊겼습니다. 재시도 전 내역을 확인하세요.';
@@ -182,10 +207,19 @@
 						(undo && (!mine || waiting.length > 0)) ||
 						waiting.some((p) => !p.value) ||
 						(!undo && (!/^[1-9]\d{0,19}$/.test(chips[index]) || BigInt(chips[index]) > room));
-					const stake = total(bets);
+					const update = slotUpdates[i];
+					const live =
+						open &&
+						update?.tableId === data.id &&
+						update.seq === r.seq &&
+						update.revision > (r.revision ?? 0)
+							? update
+							: undefined;
+					const accepted = live ? new Set(live.recentBetRequests) : reflectedBets;
+					const stake = live ? BigInt(live.total) : total(bets);
 					const optimistic = open
 						? waiting.reduce(
-								(sum, p) => sum + (p.value && !reflectedBets.has(p.key) ? BigInt(p.value) : 0n),
+								(sum, p) => sum + (p.value && !accepted.has(p.key) ? BigInt(p.value) : 0n),
 								0n
 							)
 						: 0n;
@@ -195,7 +229,7 @@
 						s,
 						i,
 						mine,
-						boardMine: mine + optimistic > 0n,
+						boardMine: mine > 0n || (open && waiting.some((p) => p.value)),
 						blocked,
 						off,
 						waiting,
@@ -211,7 +245,7 @@
 </script>
 
 <svelte:head><title>딜러 테이블 · Mountain</title></svelte:head>
-{#if !data.editing}<Live guildId={data.guildId} fastFallback />{/if}
+{#if !data.editing}<Live guildId={data.guildId} fastFallback onSlotUpdate={acceptSlotUpdate} />{/if}
 <main class="cbp page-flow dealer">
 	<a class="back-link" href={'/bets?guild=' + data.guildId}>← 베팅 대시보드</a>
 	{#if form?.message}<p role="alert">{form.message}</p>{/if}
@@ -382,7 +416,9 @@
 					{/if}
 				</aside>
 			</div>
-			{#each pending.filter((request) => request.seq === r.seq) as p}<p role="status">
+			{#each pending.filter((request) => request.seq === r.seq && !request.acknowledged && !reflectedBets.has(request.key)) as p}<p
+					role="status"
+				>
 					{d.slots[p.slot]?.name} · {p.value ? '+' + fmt(p.value) : '취소'} 처리 중
 				</p>{/each}
 			<details>

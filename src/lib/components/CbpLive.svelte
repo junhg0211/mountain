@@ -1,8 +1,16 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
+	import type { DealerSlotUpdate } from '$lib/economy/dealer';
 
-	let { guildId, fastFallback = false }: { guildId: string | null; fastFallback?: boolean } =
-		$props();
+	let {
+		guildId,
+		fastFallback = false,
+		onSlotUpdate
+	}: {
+		guildId: string | null;
+		fastFallback?: boolean;
+		onSlotUpdate?: (poolId: string, update: DealerSlotUpdate) => void;
+	} = $props();
 
 	$effect(() => {
 		const guild = guildId;
@@ -55,13 +63,14 @@
 					`${protocol}//${location.host}/ws/betting?ticket=${encodeURIComponent(ticket)}`
 				);
 				socket.onmessage = ({ data }) => {
-					const { type } = JSON.parse(data);
+					const { type, poolId, slotUpdate } = JSON.parse(data);
 					if (type === 'connected') {
 						verificationRetryAt = 0;
 						retryDelay = 2_000;
 						connected = true;
 						refresh();
 					} else if (type === 'betting-update') {
+						if (poolId && slotUpdate) onSlotUpdate?.(poolId, slotUpdate);
 						refresh();
 					}
 				};

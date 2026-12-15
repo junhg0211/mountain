@@ -1141,8 +1141,8 @@ async function moveBasecampMemberToVoiceChannel(
 	}
 }
 
-registerRealtimePublisher((guildId, poolId) => {
-	const message = JSON.stringify({ type: 'betting-update', poolId: poolId || null });
+registerRealtimePublisher((guildId, poolId, slotUpdate) => {
+	const message = JSON.stringify({ type: 'betting-update', poolId: poolId || null, slotUpdate });
 	for (const socket of guildSockets.get(guildId) || []) {
 		if (socket.readyState === WebSocket.OPEN) socket.send(message);
 	}

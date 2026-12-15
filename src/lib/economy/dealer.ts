@@ -27,7 +27,15 @@ export type Round = {
 	reserve: string;
 	bets: Stake[];
 	recentBetRequests?: string[];
+	revision?: number;
 	result: string;
+};
+export type DealerSlotUpdate = {
+	seq: number;
+	revision: number;
+	slot: number;
+	total: string;
+	recentBetRequests: string[];
 };
 export const phases = {
 	ready: '대기',

@@ -1,3 +1,5 @@
+import type { DealerSlotUpdate } from '../economy/dealer';
+
 type RealtimePurpose = 'betting' | 'basecamp';
 
 interface RealtimeTicket {
@@ -9,7 +11,7 @@ interface RealtimeTicket {
 
 interface RealtimeState {
 	tickets: Map<string, RealtimeTicket>;
-	publish: ((guildId: string, poolId?: string) => void) | null;
+	publish: ((guildId: string, poolId?: string, slotUpdate?: DealerSlotUpdate) => void) | null;
 }
 
 const globalState = globalThis as typeof globalThis & { __mountainRealtime?: RealtimeState };
@@ -40,6 +42,10 @@ export function registerRealtimePublisher(publish: RealtimeState['publish']) {
 	state.publish = publish;
 }
 
-export function publishBettingUpdate(guildId: string, poolId?: string) {
-	state.publish?.(guildId, poolId);
+export function publishBettingUpdate(
+	guildId: string,
+	poolId?: string,
+	slotUpdate?: DealerSlotUpdate
+) {
+	state.publish?.(guildId, poolId, slotUpdate);
 }

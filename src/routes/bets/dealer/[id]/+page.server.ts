@@ -1,6 +1,6 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { webActor } from '$lib/server/betting/web';
-import { dealerAction, dealerView, DealerError } from '$lib/server/betting/dealer';
+import { mutateDealer, dealerView, DealerError } from '$lib/server/betting/dealer';
 import { publishBettingUpdate } from '$lib/server/realtime';
 import { errorMessage } from '$lib/server/betting/messages';
 import type { Actions, PageServerLoad } from './$types';
@@ -21,16 +21,17 @@ export const actions: Actions = {
 		const actor = await webActor(cookies, url.searchParams.get('guild') ?? '', {
 			management: true
 		});
-		let id: string;
+		let mutation: Awaited<ReturnType<typeof mutateDealer>>;
 		try {
-			id = await dealerAction(actor, params.id, await request.formData());
+			mutation = await mutateDealer(actor, params.id, await request.formData());
 		} catch (e) {
 			const message = e instanceof DealerError ? e.message : errorMessage(e, 'ko');
 			if (message) return fail(400, { message });
 			throw e;
 		}
-		publishBettingUpdate(actor.guildId, id);
+		const { id, slotUpdate } = mutation;
+		publishBettingUpdate(actor.guildId, id, slotUpdate);
 		if (params.id === 'new') redirect(303, '/bets/dealer/' + id + '?guild=' + actor.guildId);
-		return { message: '' };
+		return { message: '', slotUpdate };
 	}
 };

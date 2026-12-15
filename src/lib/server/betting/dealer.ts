@@ -93,6 +93,10 @@ export async function dealerView(actor: Actor, id: string) {
 	};
 }
 export async function dealerAction(actor: Actor, id: string, form: FormData) {
+	return (await mutateDealer(actor, id, form)).id;
+}
+
+export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 	const { guildId: g, userId: u } = actor;
 	const get = (k: string) => String(form.get(k) ?? '');
 	const op = get('op'),
@@ -113,7 +117,7 @@ export async function dealerAction(actor: Actor, id: string, form: FormData) {
 			requireValid(
 				prior.actor_id === u && prior.operation === op && (creating || prior.table_id === id)
 			);
-			return String(prior.table_id);
+			return { id: String(prior.table_id) };
 		}
 		const key = creating ? crypto.randomUUID() : id;
 		const ref = key + ':' + request;
@@ -238,9 +242,22 @@ export async function dealerAction(actor: Actor, id: string, form: FormData) {
 				}
 			}
 			if (op === 'bet') r.recentBetRequests = [...(r.recentBetRequests ?? []), request].slice(-256);
+			r.revision = (r.revision ?? 0) + 1;
 			await tx`UPDATE dealer_tables SET snapshot=${JSON.stringify(r)},ended=${op === 'end' ? 1 : 0} WHERE guild_id=${g} AND id=${key}`;
 		}
 		await tx`INSERT INTO dealer_events (guild_id,request_id,table_id,actor_id,sequence,operation,payload) VALUES (${g},${request},${key},${u},${r.seq},${op},${payload})`;
-		return key;
+		const slotUpdate =
+			op === 'bet' || op === 'undo'
+				? {
+						seq: r.seq,
+						revision: r.revision ?? 0,
+						slot,
+						total: String(
+							r.bets.reduce((sum, bet) => (bet.slot === slot ? sum + BigInt(bet.amount) : sum), 0n)
+						),
+						recentBetRequests: r.recentBetRequests ?? []
+					}
+				: undefined;
+		return { id: key, slotUpdate };
 	});
 }
