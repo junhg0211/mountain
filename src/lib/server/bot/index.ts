@@ -29,6 +29,7 @@ import ranking from './commands/economy/ranking';
 import inventory from './commands/economy/inventory';
 import useItem from './commands/economy/use-item';
 import fiatEconomy from './commands/economy/fiat-economy';
+import holdem, { handleHoldemButton } from './commands/games/holdem';
 import seotda, { handleSeotdaButton } from './commands/games/seotda';
 import dashboard from './commands/utility/dashboard';
 import crypt, { handleCryptModal } from './commands/utility/crypt';
@@ -136,6 +137,7 @@ const commands = new Map<string, Command>([
 	[useItem.data.name, useItem],
 	[fiatEconomy.data.name, fiatEconomy],
 	[seotda.data.name, seotda],
+	[holdem.data.name, holdem],
 	[dashboard.data.name, dashboard],
 	[crypt.data.name, crypt],
 	[memory.data.name, memory],
@@ -259,6 +261,7 @@ function bindInteractionHandler(client: Client) {
 				if (await handleCbpButton(interaction)) return;
 				if (await handleFluerButton(interaction)) return;
 				if (await handleSeotdaButton(interaction)) return;
+				if (await handleHoldemButton(interaction)) return;
 				if (await handleMemoryButton(interaction)) return;
 			}
 			if (interaction.isModalSubmit() && (await handleCbpModal(interaction))) return;
