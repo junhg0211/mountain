@@ -428,7 +428,7 @@
 								{#if data.attendance.claimed}
 									<p>오늘의 보상을 이미 받았습니다. 내일 다시 만나요!</p>
 								{:else}
-									<p>하루 한 번 출석하고 서버 보상을 받아보세요.</p>
+									<p>서버에서 메시지를 보내거나, 반응을 추가하거나, 음성 채널에 들어가면 자동으로 출석해요.</p>
 								{/if}
 							</div>
 							<div class="attendance-reward">

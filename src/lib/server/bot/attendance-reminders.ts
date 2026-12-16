@@ -20,7 +20,7 @@ async function scan() {
 			const mentions = batch.userIds.map((userId) => `<@${userId}>`).join(' ');
 			const sent = await sendUserMentionNotification(
 				batch.guildId,
-				`📅 ${mentions} 어제 출석하셨네요! 오늘도 출석하고 연속 출석을 이어가세요.`,
+				`📅 ${mentions} 오늘도 서버에서 메시지를 보내거나, 반응을 추가하거나, 음성 채널에 들어가면 자동으로 출석돼요!`,
 				batch.userIds
 			);
 			if (sent) await completeAttendanceReminder(batch, reservationId);

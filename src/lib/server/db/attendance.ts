@@ -135,6 +135,20 @@ export async function getAttendanceLeaderboard(guildId: string, limit = 10) {
 	}));
 }
 
+export async function canClaimAttendance(guildId: string, userId: string): Promise<boolean> {
+	const db = await getDB();
+	const date = getKoreanAttendanceDate();
+	const rows = await db`
+		SELECT 1 FROM guild_settings
+		WHERE guild_id=${guildId} AND attendance_reward > 0
+			AND NOT EXISTS (
+				SELECT 1 FROM attendance_claims
+				WHERE guild_id=${guildId} AND user_id=${userId} AND attendance_date=${date}
+			)
+	`;
+	return rows.length > 0;
+}
+
 export async function claimAttendance(guildId: string, userId: string) {
 	const db = await getDB();
 	return db.begin(async (tx) => {

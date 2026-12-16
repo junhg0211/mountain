@@ -48,7 +48,11 @@ import {
 	startAttendanceReminderScheduler,
 	stopAttendanceReminderScheduler
 } from './attendance-reminders';
-import { handleMemberMessage, handleMemberReaction } from './member-activity';
+import {
+	handleMemberMessage,
+	handleMemberReaction,
+	handleMemberVoiceJoin
+} from './member-activity';
 import { startDailyMemoryScheduler, stopDailyMemoryScheduler } from './daily-memories';
 import { handleMemoryButton, handleMemoryModal } from './memory-interactions';
 import { sendBotRestartNotifications } from './notifications';
@@ -227,6 +231,11 @@ async function start() {
 		client.ws.on(GatewayDispatchEvents.MessageReactionAdd, (reaction) => {
 			void handleMemberReaction(reaction).catch((error) =>
 				console.error('Reaction activity recording failed:', error)
+			);
+		});
+		client.on(Events.VoiceStateUpdate, (previous, current) => {
+			void handleMemberVoiceJoin(previous, current).catch((error) =>
+				console.error('Voice attendance failed:', error)
 			);
 		});
 		bindInteractionHandler(client);
