@@ -51,6 +51,7 @@ import { handleMemberMessage, handleMemberReaction } from './member-activity';
 import { startDailyMemoryScheduler, stopDailyMemoryScheduler } from './daily-memories';
 import { handleMemoryButton, handleMemoryModal } from './memory-interactions';
 import { sendBotRestartNotifications } from './notifications';
+import { bindRolePlanNameSync } from './role-plan-names';
 
 dotenv.config();
 
@@ -208,6 +209,7 @@ async function start() {
 			]
 		});
 		state.client = client;
+		bindRolePlanNameSync(client);
 		client.once(Events.ClientReady, () => {
 			console.log(`Logged in as ${client.user?.tag}!`);
 			void sendBotRestartNotifications();

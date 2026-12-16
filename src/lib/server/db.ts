@@ -360,7 +360,7 @@ const TABLES = [
 	)`,
 	`CREATE TABLE IF NOT EXISTS role_subscription_plans (
 		id BIGINT AUTO_INCREMENT PRIMARY KEY, guild_id VARCHAR(255) NOT NULL,
-		role_id VARCHAR(255) NOT NULL, name VARCHAR(80) NOT NULL,
+		role_id VARCHAR(255) NOT NULL, name VARCHAR(100) NOT NULL,
 		monthly_price DECIMAL(15, 2) NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		UNIQUE KEY role_subscription_plans_guild_role (guild_id, role_id),
@@ -828,6 +828,13 @@ async function initializeDatabase(): Promise<SQL> {
 			UPDATE cbp_rounds SET turn_deadline_at=TIMESTAMPADD(SECOND, ${TURN_TIMEOUT_SECONDS}, CURRENT_TIMESTAMP(3))
 			WHERE status='BETTING' AND turn_user_id IS NOT NULL AND turn_deadline_at IS NULL
 		`;
+		const shortRolePlanNames = await connection`
+			SELECT 1 FROM information_schema.COLUMNS
+			WHERE TABLE_SCHEMA=${databaseName} AND TABLE_NAME='role_subscription_plans'
+				AND COLUMN_NAME='name' AND CHARACTER_MAXIMUM_LENGTH < 100
+		`;
+		if (shortRolePlanNames.length)
+			await connection.unsafe('ALTER TABLE role_subscription_plans MODIFY COLUMN name VARCHAR(100) NOT NULL');
 		await repairItemUseForeignKey(connection, databaseName);
 		await repairExchangeRateHistoryTrigger(connection, databaseName);
 		return connection;

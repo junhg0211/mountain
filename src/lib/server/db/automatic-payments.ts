@@ -31,6 +31,12 @@ export async function saveRolePlan(guildId: string, roleId: string, name: string
 		ON DUPLICATE KEY UPDATE name=VALUES(name), monthly_price=VALUES(monthly_price), active=TRUE`;
 }
 
+export async function updateRolePlanName(guildId: string, roleId: string, name: string) {
+	const db = await getDB();
+	await db`UPDATE role_subscription_plans SET name=${name}
+		WHERE guild_id=${guildId} AND role_id=${roleId} AND BINARY name <> BINARY ${name}`;
+}
+
 export async function disableRolePlan(guildId: string, planId: string) {
 	const db = await getDB();
 	await db.begin(async (tx) => {
