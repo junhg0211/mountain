@@ -93,7 +93,7 @@ integration('dealer collateral, conditional refunds, retries, net burns and clos
 	expect((await readPolicy(db, guildId)).totalBurned).toBe(150n);
 });
 
-integration('private dealer wagers and closed-round changes are scoped and atomic', async () => {
+integration('private dealer wagers support stake changes and individual results', async () => {
 	const {
 		db,
 		guildId,
@@ -124,6 +124,7 @@ integration('private dealer wagers and closed-round changes are scoped and atomi
 		areas: []
 	};
 	id = (await act(owner, 'create', { amount: '300', design: JSON.stringify(design) })).id;
+	await act(owner, 'individual-results', { amount: 'on' });
 	await act(owner, 'start');
 	seq = '1';
 	try {
@@ -184,12 +185,30 @@ integration('private dealer wagers and closed-round changes are scoped and atomi
 		expect(await readWallet(db, guildId, a.userId)).toBe(910n);
 		expect(await readDailyWager(db, guildId, a.userId, '2026-12-15')).toBe(90n);
 		expect(await readDailyWager(db, guildId, a.userId, '2026-12-16')).toBe(0n);
-		await act(owner, 'settle', { result: 'W' });
+		await expect(act(owner, 'individual-results', { amount: 'off' })).rejects.toThrow();
+		await expect(
+			act(owner, 'settle', {
+				playerResults: JSON.stringify({ [a.userId]: 'W' })
+			})
+		).rejects.toThrow('모든 참가자');
+		await act(owner, 'settle', {
+			playerResults: JSON.stringify({ [a.userId]: 'W', [b.userId]: 'R' })
+		});
 		expect(await readWallet(db, guildId, a.userId)).toBe(1077n);
+		expect(await readWallet(db, guildId, b.userId)).toBe(1000n);
+		expect((await dealerView(a, id))?.r.playerResults).toEqual({ [a.userId]: 'W' });
+		expect((await dealerView(owner, id))?.r.playerResults).toEqual({
+			[a.userId]: 'W',
+			[b.userId]: 'R'
+		});
 		await act(owner, 'privacy', { amount: 'public' });
+		await act(owner, 'individual-results', { amount: 'off' });
 		await act(owner, 'start');
+		expect((await dealerView(b, id))?.r.individualResults).toBe(false);
 		const history = (await dealerView(b, id))?.history[0];
 		expect(history?.privateWagers).toBe(true);
+		expect(history?.individualResults).toBe(true);
+		expect(history?.playerResults).toEqual({ [b.userId]: 'R' });
 		expect(history?.bets.map((bet) => bet.user)).toEqual([b.userId]);
 	} finally {
 		setSystemTime();

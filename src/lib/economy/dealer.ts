@@ -13,6 +13,7 @@ export type Design = {
 	title: string;
 	manual: boolean;
 	privateWagers?: boolean;
+	individualResults?: boolean;
 	outcomes: string[];
 	slots: Slot[];
 	image: string;
@@ -36,11 +37,14 @@ export type Round = {
 	reserve: string;
 	bets: Stake[];
 	privateWagers?: boolean;
+	individualResults?: boolean;
 	wagerChanges?: WagerChange[];
 	recentBetRequests?: string[];
 	revision?: number;
 	result: string;
+	playerResults?: PlayerResults;
 };
+export type PlayerResults = Record<string, string>;
 export type DealerWagerUpdate = {
 	seq: number;
 	revision: number;
@@ -69,6 +73,7 @@ export function valid(d: Design) {
 		label(d.title) &&
 		typeof d.manual === 'boolean' &&
 		(d.privateWagers === undefined || typeof d.privateWagers === 'boolean') &&
+		(d.individualResults === undefined || typeof d.individualResults === 'boolean') &&
 		Array.isArray(d.outcomes) &&
 		d.outcomes.length <= 128 &&
 		(d.manual || d.outcomes.length >= 2) &&
@@ -143,6 +148,52 @@ export function aggregate(bets: Stake[]) {
 	}
 	return [...sums.values()];
 }
+export function wagersByPlayer(bets: Stake[]) {
+	const players = new Map<string, Stake[]>();
+	for (const bet of aggregate(bets)) {
+		const wagers = players.get(bet.user) ?? [];
+		wagers.push(bet);
+		players.set(bet.user, wagers);
+	}
+	return players;
+}
+
+export function validResult(d: Design, result: string) {
+	return d.manual
+		? result.length === d.slots.length && /^[WLR]+$/.test(result)
+		: d.outcomes.includes(result);
+}
+
+export function validPlayerResults(
+	d: Design,
+	bets: Stake[],
+	results: unknown
+): results is PlayerResults {
+	if (!results || typeof results !== 'object' || Array.isArray(results)) return false;
+	const players = wagersByPlayer(bets);
+	if (Object.keys(results).length !== players.size) return false;
+	return [...players].every(([user, wagers]) => {
+		if (!Object.hasOwn(results, user)) return false;
+		const result: unknown = (results as Record<string, unknown>)[user];
+		if (typeof result !== 'string') return false;
+		if (!d.manual) return validResult(d, result);
+		return (
+			result.length === d.slots.length &&
+			/^[WLR?]+$/.test(result) &&
+			wagers.every(({ slot }) => result[slot] !== '?')
+		);
+	});
+}
+
+export function playerMarks(
+	d: Design,
+	round: Pick<Round, 'result' | 'playerResults'>,
+	user: string
+) {
+	const result = round.playerResults ? round.playerResults[user] : round.result;
+	return result ? rules(d, result) : '';
+}
+
 // Repeat the previous stake up to its original amount, without debiting it twice.
 export function repeatWagers(
 	d: Design,
@@ -152,7 +203,7 @@ export function repeatWagers(
 	winsOnly: boolean
 ) {
 	if (previous?.phase !== 'settled' || previous.seq !== current.seq - 1) return [];
-	const marks = rules(d, previous.result);
+	const marks = playerMarks(d, previous, user);
 	const currentAmounts = new Map(
 		aggregate(current.bets.filter((bet) => bet.user === user)).map((bet) => [
 			bet.slot,
@@ -171,23 +222,19 @@ export function grossSlotPayout(slot: Slot, stake: bigint, mark: string) {
 	return mark === 'R' ? stake : 0n;
 }
 
-export function settle(d: Design, bets: Stake[], result: string) {
-	const marks = rules(d, result);
-	const players = new Map<string, { stake: bigint; gross: bigint }>();
-	let dealer = 0n;
-	for (const b of aggregate(bets)) {
-		const amount = BigInt(b.amount);
-		const gross = grossSlotPayout(d.slots[b.slot], amount, marks[b.slot]);
-		const p = players.get(b.user) ?? { stake: 0n, gross: 0n };
-		p.stake += amount;
-		p.gross += gross;
-		players.set(b.user, p);
-		dealer += amount - gross;
-	}
+export function settle(d: Design, bets: Stake[], result: string, playerResults?: PlayerResults) {
 	const fee = (profit: bigint) => (profit > 0n ? (profit * 15n) / 100n : 0n);
-	const payouts = [...players].map(([user, p]) => {
-		const burn = fee(p.gross - p.stake);
-		return { user, ...p, burn, net: p.gross - burn };
+	let dealer = 0n;
+	const payouts = Array.from(wagersByPlayer(bets), ([user, wagers]) => {
+		const marks = playerMarks(d, { result, playerResults }, user);
+		const stake = total(wagers);
+		const gross = wagers.reduce(
+			(sum, bet) => sum + grossSlotPayout(d.slots[bet.slot], BigInt(bet.amount), marks[bet.slot]),
+			0n
+		);
+		dealer += stake - gross;
+		const burn = fee(gross - stake);
+		return { user, stake, gross, burn, net: gross - burn };
 	});
 	return {
 		payouts,
@@ -214,8 +261,32 @@ export function exposures(d: Design, bets: Stake[]) {
 		return { marks, loss };
 	});
 }
-export function risk(d: Design, bets: Stake[]) {
-	return exposures(d, bets).reduce((max, x) => (x.loss > max ? x.loss : max), 0n);
+export function wageringExposures(
+	d: Design,
+	bets: Stake[],
+	individualResults?: boolean,
+	user?: string
+) {
+	if (!individualResults || d.manual) return exposures(d, bets);
+	// Independent outcomes can hit each other player’s worst case at the same time.
+	const players = wagersByPlayer(bets);
+	let otherLoss = 0n;
+	for (const [player, wagers] of players) {
+		if (player === user) continue;
+		const lines = exposures(d, wagers);
+		otherLoss += lines.reduce((max, line) => (line.loss > max ? line.loss : max), lines[0].loss);
+	}
+	return exposures(d, user ? (players.get(user) ?? []) : []).map((line) => ({
+		...line,
+		loss: line.loss + otherLoss
+	}));
+}
+
+export function risk(d: Design, bets: Stake[], individualResults?: boolean) {
+	return wageringExposures(d, bets, individualResults).reduce(
+		(max, x) => (x.loss > max ? x.loss : max),
+		0n
+	);
 }
 // Only winning outcomes can increase liability. Account for the fractional
 // remainder of this player's existing wager before rounding the combined payout.

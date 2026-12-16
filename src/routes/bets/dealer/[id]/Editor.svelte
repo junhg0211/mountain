@@ -433,6 +433,21 @@
 	<p class="muted">
 		비공개 판에서는 딜러와 베팅한 플레이어만 해당 베팅의 칸과 금액을 볼 수 있습니다.
 	</p>
+	<div class="form-inline" role="group" aria-label="개별 결과 적용">
+		<span>개별 결과 적용</span>
+		<button
+			type="button"
+			aria-pressed={!d.individualResults}
+			class:button-primary={!d.individualResults}
+			onclick={() => (d.individualResults = false)}>끔</button
+		>
+		<button
+			type="button"
+			aria-pressed={!!d.individualResults}
+			class:button-primary={d.individualResults}
+			onclick={() => (d.individualResults = true)}>켬</button
+		>
+	</div>
 	<input type="hidden" name="design" value={raw} /><input type="hidden" name="op" value="create" />
 	<label
 		>초기 준비금 ƒ<input name="amount" required pattern="[1-9][0-9]*" inputmode="numeric" /></label

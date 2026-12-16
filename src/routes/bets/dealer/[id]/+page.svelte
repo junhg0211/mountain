@@ -7,12 +7,16 @@
 	import { onMount } from 'svelte';
 	import {
 		available,
-		exposures,
+		wageringExposures,
 		aggregate,
 		grossSlotPayout,
 		phases,
 		risk,
-		rules,
+		playerMarks,
+		validResult,
+		validPlayerResults,
+		wagersByPlayer,
+		type PlayerResults,
 		settle,
 		total,
 		repeatWagers,
@@ -51,15 +55,14 @@
 	let open = $derived(r?.phase === 'open' && (!r.until || left > 0));
 	let closed = $derived(r?.phase === 'closed' || (r?.phase === 'open' && !open));
 	let active = $derived(open || closed);
-	let marks = $derived(r?.phase === 'settled' ? rules(d, r.result) : '');
+	let playerResults = $state<PlayerResults>({});
+	let marks = $derived(r?.phase === 'settled' ? playerMarks(d, r, data.userId) : '');
+	let players = $derived(r ? [...wagersByPlayer(r.bets)] : []);
 	let preview = $derived(
 		closed &&
 			owner &&
-			result &&
-			(d.manual
-				? result.length === d.slots.length && !result.includes('?')
-				: d.outcomes.includes(result))
-			? settle(d, r.bets, result)
+			(r.individualResults ? validPlayerResults(d, r.bets, playerResults) : validResult(d, result))
+			? settle(d, r.bets, result, r.individualResults ? playerResults : undefined)
 			: null
 	);
 	let previousRound = $derived(r && t?.history.find((round) => round.seq === r.seq - 1));
@@ -94,22 +97,13 @@
 	});
 	let participantTotals = $derived(
 		r
-			? wagersByPlayer(r.bets)
+			? players
 					.map(([user, bets]) => ({ user, amount: total(bets) }))
 					.sort((a, b) =>
 						a.amount === b.amount ? a.user.localeCompare(b.user) : a.amount > b.amount ? -1 : 1
 					)
 			: []
 	);
-	function wagersByPlayer(bets: Stake[]) {
-		const players = new Map<string, Stake[]>();
-		for (const bet of aggregate(bets)) {
-			const wagers = players.get(bet.user) ?? [];
-			wagers.push(bet);
-			players.set(bet.user, wagers);
-		}
-		return [...players];
-	}
 	onMount(() => {
 		try {
 			const saved = JSON.parse(localStorage.getItem('dealer-chips') ?? 'null');
@@ -133,6 +127,7 @@
 				if (update.tableId !== data.id || update.seq !== r?.seq) delete slotUpdates[Number(slot)];
 			}
 			result = '';
+			playerResults = {};
 			undo = false;
 			message = '';
 		}
@@ -171,6 +166,8 @@
 			...fields
 		}))
 			body.set(k, v);
+		if (op === 'settle' && r.individualResults)
+			body.set('playerResults', JSON.stringify(playerResults));
 		if (slot >= 0) pending.push({ seq: r.seq, slot, key, value });
 		else busy = true;
 		message = '';
@@ -201,7 +198,7 @@
 			if (slot < 0) busy = false;
 		}
 	}
-	let lines = $derived(d ? exposures(d, r.bets) : []);
+	let lines = $derived(d ? wageringExposures(d, r.bets, r.individualResults, data.userId) : []);
 	let reflectedBets = $derived(new Set(r?.recentBetRequests ?? []));
 	let rows = $derived.by(() =>
 		!d
@@ -218,7 +215,8 @@
 						mine > 0n &&
 						risk(
 							d,
-							r.bets.filter((b) => b.slot !== i || b.user !== data.userId)
+							r.bets.filter((b) => b.slot !== i || b.user !== data.userId),
+							r.individualResults
 						) > BigInt(r.reserve);
 					const waiting = pending.filter((p) => p.seq === r.seq && p.slot === i);
 					const off =
@@ -287,6 +285,7 @@
 					/></span
 				>
 				{#if r.privateWagers}<span>비공개 베팅 판</span>{/if}
+				{#if r.individualResults}<span>개별 결과 적용</span>{/if}
 				<span>{d.manual ? '칸별 수동 판정' : '사전 정의 결과'}</span>
 				<a class="quiet-link" href={'/bets/dealer/new?guild=' + data.guildId + '&copy=' + data.id}
 					>설계 복사 및 수정</a
@@ -310,7 +309,9 @@
 				<div>내 잔액<strong>{fmt(t.balance)}</strong></div>
 				{#if owner}
 					<div>준비금<strong>{fmt(r.reserve)}</strong></div>
-					{#if active}<div>최대 부담<strong>{fmt(risk(d, r.bets))}</strong></div>{/if}
+					{#if active}<div>
+							최대 부담<strong>{fmt(risk(d, r.bets, r.individualResults))}</strong>
+						</div>{/if}
 				{:else}<div>
 						내 베팅<strong>{fmt(ownStake)}</strong>
 					</div>{/if}
@@ -404,7 +405,7 @@
 										<span>×{x.s.odds}</span>
 										<strong class="slot-total">{x.label}</strong>
 										{#if open && !owner && !restricted}<span>추가 가능 {fmt(x.room)}</span>{/if}
-										{#if marks}<strong
+										{#if marks[x.i] && marks[x.i] !== '?'}<strong
 												>{marks[x.i] === 'W'
 													? '✓ 승리'
 													: marks[x.i] === 'R'
@@ -585,39 +586,39 @@
 							<button disabled={busy} onclick={() => send('timer', '0')}>예약 해제</button>
 						</div>
 					{:else if closed}
-						{#if d.manual}
-							<div>
-								{#each d.slots as s, i}
-									<Verdict
-										name={s.name}
-										value={result[i] ?? ''}
-										disabled={busy}
-										choose={(key) => {
-											const a = result.padEnd(d.slots.length, '?');
-											result = a.slice(0, i) + key + a.slice(i + 1);
-										}}
-									/>
-								{/each}
-							</div>
+						{#if r.individualResults}
+							<h3>참가자별 결과 선택</h3>
+							{#each players as [user, bets] (user)}
+								<section class="compact-flow">
+									<h4>{@render playerProfile(user)}</h4>
+									{@render resultChoices(
+										playerResults[user] ?? '',
+										bets.map((bet) => bet.slot).sort((a, b) => a - b),
+										(value) => (playerResults[user] = value)
+									)}
+								</section>
+							{:else}
+								<p class="muted">이 판에 베팅한 참가자가 없습니다.</p>
+							{/each}
 						{:else}
-							<div class="body-flow" role="group" aria-label="결과 선택">
-								<h3>결과 선택</h3>
-								<div class="outcomes">
-									{#each d.outcomes as o}
-										<button
-											disabled={busy}
-											aria-pressed={result === o}
-											class:button-primary={result === o}
-											onclick={() => (result = o)}>{o}</button
-										>
-									{/each}
-								</div>
-							</div>
+							<h3>결과 선택</h3>
+							{@render resultChoices(
+								result,
+								d.slots.map((_, i) => i),
+								(value) => (result = value)
+							)}
 						{/if}
 						{#if preview}
 							{#if r.wagerChanges?.length}<p class="muted">
 									정산하면 동의 대기 중인 변경 제안이 종료됩니다.
 								</p>{/if}
+							{#if r.individualResults && preview.payouts.length}
+								<ul>
+									{#each preview.payouts as payout (payout.user)}
+										<li>{@render playerProfile(payout.user)} · 예상 지급액 {fmt(payout.net)}</li>
+									{/each}
+								</ul>
+							{/if}
 							<p>딜러 예상 순손익 {fmt(preview.dealer - preview.dealerBurn)}</p>
 							<p>전체 소각 예정 {fmt(preview.burn)}</p>
 							<button class="button-primary" disabled={busy} onclick={() => send('settle')}
@@ -638,6 +639,21 @@
 								class:button-primary={d.privateWagers}
 								disabled={busy || d.privateWagers}
 								onclick={() => send('privacy', 'private')}>비공개</button
+							>
+						</div>
+						<div class="form-inline" role="group" aria-label="다음 판 개별 결과 적용">
+							<span>다음 판 개별 결과 적용</span>
+							<button
+								aria-pressed={!d.individualResults}
+								class:button-primary={!d.individualResults}
+								disabled={busy || !d.individualResults}
+								onclick={() => send('individual-results', 'off')}>끔</button
+							>
+							<button
+								aria-pressed={!!d.individualResults}
+								class:button-primary={d.individualResults}
+								disabled={busy || d.individualResults}
+								onclick={() => send('individual-results', 'on')}>켬</button
 							>
 						</div>
 						<div class="form-inline">
@@ -723,10 +739,37 @@
 		userId={user}
 	/>
 {/snippet}
+{#snippet resultChoices(value: string, slots: number[], choose: (value: string) => void)}
+	{#if d.manual}
+		<div>
+			{#each slots as i (i)}
+				<Verdict
+					name={d.slots[i].name}
+					value={value[i] ?? ''}
+					disabled={busy}
+					choose={(key) => {
+						const marks = value.padEnd(d.slots.length, '?');
+						choose(marks.slice(0, i) + key + marks.slice(i + 1));
+					}}
+				/>
+			{/each}
+		</div>
+	{:else}
+		<div class="outcomes" role="group" aria-label="결과 선택">
+			{#each d.outcomes as outcome}
+				<button
+					disabled={busy}
+					aria-pressed={value === outcome}
+					class:button-primary={value === outcome}
+					onclick={() => choose(outcome)}>{outcome}</button
+				>
+			{/each}
+		</div>
+	{/if}
+{/snippet}
 {#snippet roundLog(h: Round)}
-	{@const players = wagersByPlayer(h.bets)}
-	{@const settlement = h.phase === 'settled' ? settle(d, h.bets, h.result) : null}
-	{@const outcomes = settlement ? rules(d, h.result) : ''}
+	{@const players = [...wagersByPlayer(h.bets)]}
+	{@const settlement = h.phase === 'settled' ? settle(d, h.bets, h.result, h.playerResults) : null}
 	{#if players.length}
 		<div class="body-flow round-log">
 			<h3>칸별 베팅 내역</h3>
@@ -749,6 +792,7 @@
 						</tr></thead
 					>
 					{#each players as [user, bets] (user)}
+						{@const outcomes = settlement ? playerMarks(d, h, user) : ''}
 						<tbody>
 							{#each bets as bet, index (bet.slot)}
 								{@const slot = d.slots[bet.slot]}
@@ -756,7 +800,12 @@
 								{@const amount = BigInt(bet.amount)}
 								<tr>
 									{#if index === 0}
-										<th scope="rowgroup" rowspan={bets.length}>{@render playerProfile(user)}</th>
+										<th scope="rowgroup" rowspan={bets.length}>
+											{@render playerProfile(user)}
+											{#if !d.manual && h.playerResults?.[user]}<div>
+													{h.playerResults[user]}
+												</div>{/if}
+										</th>
 									{/if}
 									<td>{slot.name}</td>
 									<td class="align-end amount">×{slot.odds}</td>
@@ -827,16 +876,18 @@
 	{/if}
 {/snippet}
 {#snippet receipt(h: Round)}
-	{@const s = settle(d, h.bets, h.result)}
+	{@const s = settle(d, h.bets, h.result, h.playerResults)}
 	{@const p = s.payouts.find((p) => p.user === data.userId)}
 	<div class="receipt compact-flow">
 		<h2>
-			{d.manual
-				? d.slots
-						.filter((_, i) => h.result[i] === 'W')
-						.map((s) => s.name)
-						.join(', ') || '승리 칸 없음'
-				: h.result}
+			{h.individualResults
+				? (!d.manual && h.playerResults?.[data.userId]) || '참가자별 정산 결과'
+				: d.manual
+					? d.slots
+							.filter((_, i) => h.result[i] === 'W')
+							.map((s) => s.name)
+							.join(', ') || '승리 칸 없음'
+					: h.result}
 		</h2>
 		{#if p || owner}
 			<strong class="profit">내 순손익 {fmt(p ? p.net - p.stake : s.dealer - s.dealerBurn)}</strong>

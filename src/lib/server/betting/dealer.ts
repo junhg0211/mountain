@@ -2,6 +2,8 @@ import {
 	initial,
 	aggregate,
 	valid,
+	validResult,
+	validPlayerResults,
 	risk,
 	repeatWagers,
 	total,
@@ -54,6 +56,8 @@ function visibleRound(round: Round, user: string, owner: boolean): Round {
 		reserve,
 		bets,
 		privateWagers,
+		individualResults,
+		playerResults,
 		wagerChanges,
 		recentBetRequests,
 		revision,
@@ -67,6 +71,11 @@ function visibleRound(round: Round, user: string, owner: boolean): Round {
 		revision: restricted ? undefined : revision,
 		result,
 		privateWagers,
+		individualResults,
+		playerResults:
+			restricted && playerResults
+				? Object.fromEntries(Object.entries(playerResults).filter(([player]) => player === user))
+				: playerResults,
 		reserve: restricted ? '0' : reserve,
 		bets: restricted ? bets.filter((bet) => bet.user === user) : bets,
 		recentBetRequests: restricted ? [] : recentBetRequests,
@@ -231,7 +240,7 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 					requireValid(removed.length, '회수할 베팅이 없습니다.');
 					r.bets = r.bets.filter((b) => !matches(b));
 					requireValid(
-						risk(d, r.bets) <= reserve,
+						risk(d, r.bets, r.individualResults) <= reserve,
 						'다른 베팅의 지급 보장을 위해 지금은 취소할 수 없습니다.'
 					);
 					for (const b of removed) await refund(b);
@@ -252,7 +261,10 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 					}
 					const date = getKoreanAttendanceDate();
 					for (const bet of wagers) addStake(u, bet.slot, BigInt(bet.amount), date);
-					requireValid(risk(d, r.bets) <= reserve, '딜러의 지급 한도를 초과했습니다.');
+					requireValid(
+						risk(d, r.bets, r.individualResults) <= reserve,
+						'딜러의 지급 한도를 초과했습니다.'
+					);
 					await debit(u, total(wagers), date);
 					touched = wagers.map((bet) => bet.slot);
 					payload = JSON.stringify(replay ? wagers : { ...wagers[0], date });
@@ -296,7 +308,10 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 						if (delta > 0n) {
 							const date = getKoreanAttendanceDate();
 							addStake(change.user, change.slot, delta, date);
-							requireValid(risk(d, r.bets) <= reserve, '딜러의 지급 한도를 초과했습니다.');
+							requireValid(
+								risk(d, r.bets, r.individualResults) <= reserve,
+								'딜러의 지급 한도를 초과했습니다.'
+							);
 							await debit(change.user, delta, date);
 						} else {
 							let remaining = -delta;
@@ -311,7 +326,10 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 								remaining -= value;
 							}
 							r.bets = r.bets.filter((bet) => bet.amount !== '0');
-							requireValid(risk(d, r.bets) <= reserve, '딜러의 지급 한도를 초과했습니다.');
+							requireValid(
+								risk(d, r.bets, r.individualResults) <= reserve,
+								'딜러의 지급 한도를 초과했습니다.'
+							);
 							for (const bet of refunds) await refund(bet);
 						}
 					}
@@ -338,6 +356,11 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 						await tx`UPDATE dealer_tables SET design=${JSON.stringify(d)} WHERE guild_id=${g} AND id=${id}`;
 						break;
 					}
+					case 'individual-results':
+						requireValid(!active && (payload === 'on' || payload === 'off'));
+						d.individualResults = payload === 'on';
+						await tx`UPDATE dealer_tables SET design=${JSON.stringify(d)} WHERE guild_id=${g} AND id=${id}`;
+						break;
 					case 'start':
 						requireValid(!active && reserve > 0n);
 						r = {
@@ -345,7 +368,8 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 							phase: 'open',
 							seq: r.seq + 1,
 							reserve: r.reserve,
-							privateWagers: d.privateWagers
+							privateWagers: d.privateWagers,
+							individualResults: d.individualResults
 						};
 						break;
 					case 'timer':
@@ -365,13 +389,23 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 						break;
 					case 'settle': {
 						requireValid(r.phase === 'closed');
-						r.result = get('result');
-						requireValid(
-							d.manual
-								? r.result.length === d.slots.length && /^[WLR]+$/.test(r.result)
-								: d.outcomes.includes(r.result)
-						);
-						const s = settle(d, r.bets, r.result);
+						if (r.individualResults) {
+							let results: unknown;
+							try {
+								results = JSON.parse(get('playerResults'));
+							} catch {
+								throw new DealerError('참가자별 결과를 확인해 주세요.');
+							}
+							requireValid(
+								validPlayerResults(d, r.bets, results),
+								'베팅한 모든 참가자의 결과를 선택해 주세요.'
+							);
+							r.playerResults = results;
+						} else {
+							r.result = get('result');
+							requireValid(validResult(d, r.result), '판 결과를 선택해 주세요.');
+						}
+						const s = settle(d, r.bets, r.result, r.playerResults);
 						const left = reserve + s.dealer - s.dealerBurn;
 						requireValid(left >= 0n);
 						for (const p of s.payouts) await moveFluer(tx, g, p.user, p.net, 'PAYOUT', ref);

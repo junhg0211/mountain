@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { available, exposures, risk, settle, valid } from '../../economy/dealer';
+import {
+	available,
+	exposures,
+	risk,
+	settle,
+	valid,
+	wageringExposures,
+	validPlayerResults,
+	initial,
+	repeatWagers
+} from '../../economy/dealer';
 const d = {
 	title: 'test',
 	manual: false,
@@ -30,4 +40,34 @@ test('dynamic limits match actual settlement including fractional carry and push
 	expect(settle(d, [bet(0, 100), bet(1, 100)], 'push').burn).toBe(0n);
 	expect(settle(d, [bet(0, 100), bet(1, 100)], 'a').burn).toBe(5n);
 	expect(valid({ ...d, slots: [{ ...d.slots[0], rules: 'LLR' }] })).toBe(false);
+});
+
+test('independent results reserve for simultaneous wins and settle each player separately', () => {
+	const bets = [bet(0, 100), { ...bet(1, 100), user: 'b' }];
+	expect(risk(d, bets)).toBe(35n);
+	expect(risk(d, bets, true)).toBe(270n);
+	const lines = wageringExposures(d, bets, true, 'a');
+	expect(available(lines, 300n, 100n, d.slots[0], 0, 100n)).toBe(22n);
+
+	const results = { a: 'push', b: 'b' };
+	expect(validPlayerResults(d, bets, results)).toBe(true);
+	expect(validPlayerResults(d, bets, { a: 'push' })).toBe(false);
+	expect(validPlayerResults(d, bets, { a: 'push', b: 'unknown' })).toBe(false);
+	const manual = { ...d, manual: true };
+	expect(validPlayerResults(manual, bets, { a: 'R?', b: '?W' })).toBe(true);
+	expect(validPlayerResults(manual, bets, { a: '?R', b: '?W' })).toBe(false);
+	const settled = settle(d, bets, '', results);
+	expect(settled.payouts.map(({ net }) => net)).toEqual([100n, 215n]);
+	expect(settled.dealer).toBe(-135n);
+
+	const previous = {
+		...initial(),
+		seq: 1,
+		phase: 'settled' as const,
+		bets,
+		playerResults: results
+	};
+	const current = { ...initial(), seq: 2 };
+	expect(repeatWagers(d, current, previous, 'a', true)).toEqual([]);
+	expect(repeatWagers(d, current, previous, 'b', true)).toEqual([{ slot: 1, amount: '100' }]);
 });
