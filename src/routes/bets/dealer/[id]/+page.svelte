@@ -42,6 +42,7 @@
 	let pending = $state<
 		{ seq: number; slot: number; value: string; key: string; acknowledged?: boolean }[]
 	>([]);
+	let restricted = $derived(r?.privateWagers && !owner);
 	let ownStake = $derived(r ? total(r.bets.filter((bet) => bet.user === data.userId)) : 0n);
 	let hasPendingBets = $derived(pending.some((request) => request.seq === r?.seq));
 	type LiveSlot = Omit<DealerWagerUpdate, 'slots'> & { tableId: string; total: string };
@@ -156,7 +157,7 @@
 			};
 		}
 	}
-	async function send(op: string, value = '', slot = -1) {
+	async function send(op: string, value = '', fields: Record<string, string> = {}, slot = -1) {
 		const key = crypto.randomUUID();
 		const tableId = data.id;
 		const body = new FormData();
@@ -166,7 +167,8 @@
 			seq: String(r.seq),
 			amount: value,
 			slot: String(slot),
-			result
+			result,
+			...fields
 		}))
 			body.set(k, v);
 		if (slot >= 0) pending.push({ seq: r.seq, slot, key, value });
@@ -207,8 +209,11 @@
 			: d.slots.map((s, i) => {
 					const bets = r.bets.filter((b) => b.slot === i);
 					const mine = total(bets.filter((b) => b.user === data.userId));
-					const room = available(lines, BigInt(r.reserve), BigInt(t.balance), s, i, mine);
+					const room = restricted
+						? BigInt(t.balance)
+						: available(lines, BigInt(r.reserve), BigInt(t.balance), s, i, mine);
 					const blocked =
+						!restricted &&
 						undo &&
 						mine > 0n &&
 						risk(
@@ -258,7 +263,7 @@
 				})
 	);
 	function play(i: number) {
-		if (!rows[i]?.off) void send(undo ? 'undo' : 'bet', undo ? '' : chips[index], i);
+		if (!rows[i]?.off) void send(undo ? 'undo' : 'bet', undo ? '' : chips[index], {}, i);
 	}
 </script>
 
@@ -281,6 +286,7 @@
 						userId={t.owner}
 					/></span
 				>
+				{#if r.privateWagers}<span>비공개 베팅 판</span>{/if}
 				<span>{d.manual ? '칸별 수동 판정' : '사전 정의 결과'}</span>
 				<a class="quiet-link" href={'/bets/dealer/new?guild=' + data.guildId + '&copy=' + data.id}
 					>설계 복사 및 수정</a
@@ -300,7 +306,7 @@
 				마감까지 {left}초
 			</strong>
 			<div class="metrics">
-				<div>전체 판돈<strong>{fmt(total(r.bets))}</strong></div>
+				{#if !restricted}<div>전체 판돈<strong>{fmt(total(r.bets))}</strong></div>{/if}
 				<div>내 잔액<strong>{fmt(t.balance)}</strong></div>
 				{#if owner}
 					<div>준비금<strong>{fmt(r.reserve)}</strong></div>
@@ -397,7 +403,7 @@
 										<strong>{x.s.name}</strong>
 										<span>×{x.s.odds}</span>
 										<strong class="slot-total">{x.label}</strong>
-										{#if open && !owner}<span>추가 가능 {fmt(x.room)}</span>{/if}
+										{#if open && !owner && !restricted}<span>추가 가능 {fmt(x.room)}</span>{/if}
 										{#if marks}<strong
 												>{marks[x.i] === 'W'
 													? '✓ 승리'
@@ -421,35 +427,36 @@
 						</div>
 					{/if}
 				</div>
-				<aside class="participant-stats compact-flow">
-					<div class="section-heading">
-						<h3>참가자 통계</h3>
-						<span class="muted">{participantTotals.length}명</span>
-					</div>
-					{#if participantTotals.length}
-						{#if r.phase === 'void'}<p class="muted">판 취소 전 베팅액</p>{/if}
-						<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
-						<div class="rules-table" role="region" aria-label="참가자 통계 표" tabindex="0">
-							<table>
-								<thead
-									><tr
-										><th scope="col">참가자</th><th scope="col" class="align-end">총 베팅액</th></tr
-									></thead
-								>
-								<tbody>
-									{#each participantTotals as { user, amount } (user)}
-										<tr class:own-total={user === data.userId}>
-											<th scope="row">{@render playerProfile(user)}</th>
-											<td class="align-end amount">{fmt(amount)}</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
+				{#if !restricted}<aside class="participant-stats compact-flow">
+						<div class="section-heading">
+							<h3>참가자 통계</h3>
+							<span class="muted">{participantTotals.length}명</span>
 						</div>
-					{:else}
-						<p class="muted">아직 베팅한 참가자가 없습니다.</p>
-					{/if}
-				</aside>
+						{#if participantTotals.length}
+							{#if r.phase === 'void'}<p class="muted">판 취소 전 베팅액</p>{/if}
+							<!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard scrolling.) -->
+							<div class="rules-table" role="region" aria-label="참가자 통계 표" tabindex="0">
+								<table>
+									<thead
+										><tr
+											><th scope="col">참가자</th><th scope="col" class="align-end">총 베팅액</th
+											></tr
+										></thead
+									>
+									<tbody>
+										{#each participantTotals as { user, amount } (user)}
+											<tr class:own-total={user === data.userId}>
+												<th scope="row">{@render playerProfile(user)}</th>
+												<td class="align-end amount">{fmt(amount)}</td>
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+						{:else}
+							<p class="muted">아직 베팅한 참가자가 없습니다.</p>
+						{/if}
+					</aside>{/if}
 			</div>
 			{#each pending.filter((request) => request.seq === r.seq && !request.acknowledged && !reflectedBets.has(request.key)) as p}<p
 					role="status"
@@ -489,6 +496,74 @@
 					</table>
 				</div>
 			</details>
+			{#if closed && !t.ended && (owner ? r.bets.length : ownStake > 0n)}
+				<section class="body-flow">
+					<h3>베팅 금액 변경</h3>
+					<p class="muted">딜러와 베팅한 플레이어가 모두 동의하면 해당 칸의 금액이 변경됩니다.</p>
+					{#each aggregate(r.bets) as bet (bet.user + ':' + bet.slot)}
+						{@const change = r.wagerChanges?.find(
+							(item) => item.user === bet.user && item.slot === bet.slot
+						)}
+						{#if owner || bet.user === data.userId}
+							<div class="body-flow">
+								<p>
+									{#if owner}{@render playerProfile(bet.user)} ·
+									{/if}{d.slots[bet.slot].name} · {fmt(bet.amount)}
+								</p>
+								{#if change}
+									<div class="form-inline">
+										<strong>{fmt(change.before)} → {fmt(change.amount)}</strong>
+										{#if change.proposer === data.userId}
+											<span>상대방 동의 대기 중</span>
+										{:else}
+											<button
+												class="button-primary"
+												disabled={busy}
+												onclick={() => send('approve-change', '', { change: change.id })}
+												>동의</button
+											>
+										{/if}
+										<button
+											disabled={busy}
+											onclick={() => send('cancel-change', '', { change: change.id })}
+										>
+											{change.proposer === data.userId ? '제안 철회' : '거절'}
+										</button>
+									</div>
+								{:else}
+									{@const fields = { slot: String(bet.slot), player: bet.user, before: bet.amount }}
+									<form
+										class="form-inline"
+										onsubmit={(event) => {
+											event.preventDefault();
+											const value = new FormData(event.currentTarget).get('newAmount');
+											if (typeof value === 'string') void send('propose-change', value, fields);
+										}}
+									>
+										<label
+											>변경 후 금액 ƒ <input
+												name="newAmount"
+												required
+												inputmode="numeric"
+												pattern={'[1-9][0-9]{0,19}'}
+												size="10"
+											/></label
+										>
+										<button disabled={busy}>변경 제안</button>
+										<button
+											type="button"
+											disabled={busy}
+											onclick={() =>
+												send('propose-change', String(BigInt(bet.amount) * 2n), fields)}
+											>더블다운 제안</button
+										>
+									</form>
+								{/if}
+							</div>
+						{/if}
+					{/each}
+				</section>
+			{/if}
 			{#if r.phase === 'settled'}{@render receipt(r)}{/if}
 			{#if r.phase === 'settled' || r.phase === 'void'}
 				{@render roundLog(r)}
@@ -540,6 +615,9 @@
 							</div>
 						{/if}
 						{#if preview}
+							{#if r.wagerChanges?.length}<p class="muted">
+									정산하면 동의 대기 중인 변경 제안이 종료됩니다.
+								</p>{/if}
 							<p>딜러 예상 순손익 {fmt(preview.dealer - preview.dealerBurn)}</p>
 							<p>전체 소각 예정 {fmt(preview.burn)}</p>
 							<button class="button-primary" disabled={busy} onclick={() => send('settle')}
@@ -547,6 +625,21 @@
 							>
 						{/if}
 					{:else}
+						<div class="form-inline" role="group" aria-label="다음 판 베팅 공개 범위">
+							<span>다음 판 베팅 공개 범위</span>
+							<button
+								aria-pressed={!d.privateWagers}
+								class:button-primary={!d.privateWagers}
+								disabled={busy || !d.privateWagers}
+								onclick={() => send('privacy', 'public')}>공개</button
+							>
+							<button
+								aria-pressed={!!d.privateWagers}
+								class:button-primary={d.privateWagers}
+								disabled={busy || d.privateWagers}
+								onclick={() => send('privacy', 'private')}>비공개</button
+							>
+						</div>
 						<div class="form-inline">
 							<button
 								class="button-primary"
@@ -595,7 +688,8 @@
 											undo: '베팅 취소',
 											'undo-all': '전체 베팅 회수',
 											rebet: '이전 베팅 불러오기',
-											'keep-winners': '이긴 베팅 유지'
+											'keep-winners': '이긴 베팅 유지',
+											'approve-change': '동의 후 금액 변경'
 										}[event.operation]}</td
 									>
 									<td>{d.slots[event.slot].name}</td>
@@ -715,14 +809,15 @@
 								<td class="align-end amount">{signed(payout ? payout.net - stake : 0n)}</td>
 							</tr>
 						{/each}
-						<tr>
-							<th scope="row">{@render playerProfile(t.owner)} <span class="muted">딜러</span></th>
-							<td class="align-end">—</td><td class="align-end">—</td>
-							<td class="align-end amount">{fmt(settlement?.dealerBurn ?? 0n)}</td>
-							<td class="align-end amount"
-								>{signed(settlement ? settlement.dealer - settlement.dealerBurn : 0n)}</td
-							>
-						</tr>
+						{#if !h.privateWagers || owner}<tr>
+								<th scope="row">{@render playerProfile(t.owner)} <span class="muted">딜러</span></th
+								>
+								<td class="align-end">—</td><td class="align-end">—</td>
+								<td class="align-end amount">{fmt(settlement?.dealerBurn ?? 0n)}</td>
+								<td class="align-end amount"
+									>{signed(settlement ? settlement.dealer - settlement.dealerBurn : 0n)}</td
+								>
+							</tr>{/if}
 					</tbody>
 				</table>
 			</div>
@@ -748,19 +843,19 @@
 			{#if p}<p>지급액 {fmt(p.net)}</p>{/if}
 			<p>내 소각액 {fmt(p?.burn ?? s.dealerBurn)}</p>
 		{/if}
-		<strong class="burn"
-			><svg
-				width="18"
-				height="20"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				aria-hidden="true"
-				><path d="M12 2C15 9 22 10 20 16A8 8 0 0 1 4 14Q4 10 8 7L9 11Q13 8 12 2Z" /></svg
-			>
-			전체 소각액 {fmt(s.burn)}</strong
-		>
+		{#if !h.privateWagers || owner}<strong class="burn"
+				><svg
+					width="18"
+					height="20"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					aria-hidden="true"
+					><path d="M12 2C15 9 22 10 20 16A8 8 0 0 1 4 14Q4 10 8 7L9 11Q13 8 12 2Z" /></svg
+				>
+				전체 소각액 {fmt(s.burn)}</strong
+			>{/if}
 	</div>
 {/snippet}
 

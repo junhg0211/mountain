@@ -9,7 +9,8 @@ import {
 	phases,
 	type Design,
 	type Round,
-	type Stake
+	type Stake,
+	type WagerChange
 } from '../../economy/dealer';
 import { getDB } from '../db';
 import { lockPolicy, moveFluer, changeSupply, readWallet } from '../economy/fluer/wallet';
@@ -45,31 +46,64 @@ export async function dealerList(g: string) {
 		};
 	});
 }
+function visibleRound(round: Round, user: string, owner: boolean): Round {
+	const {
+		seq,
+		phase,
+		until,
+		reserve,
+		bets,
+		privateWagers,
+		wagerChanges,
+		recentBetRequests,
+		revision,
+		result
+	} = round;
+	const restricted = privateWagers && !owner;
+	return {
+		seq,
+		phase,
+		until,
+		revision: restricted ? undefined : revision,
+		result,
+		privateWagers,
+		reserve: restricted ? '0' : reserve,
+		bets: restricted ? bets.filter((bet) => bet.user === user) : bets,
+		recentBetRequests: restricted ? [] : recentBetRequests,
+		wagerChanges: wagerChanges?.filter((change) => owner || change.user === user)
+	};
+}
 export async function dealerView(actor: Actor, id: string) {
 	const { guildId: g, userId: u } = actor;
 	const db = await getDB();
 	const [row] = await db`SELECT * FROM dealer_tables WHERE guild_id=${g} AND id=${id}`;
 	if (!row) return null;
-	const r = expire(JSON.parse(row.snapshot));
+	const owner = String(row.owner_id) === u;
+	const r = visibleRound(expire(JSON.parse(row.snapshot)), u, owner);
+	const restricted = r.privateWagers && !owner;
 	const [historyRows, eventRows] = await Promise.all([
 		db`SELECT payload FROM dealer_events WHERE guild_id=${g} AND table_id=${id} AND operation IN ('settle','void') ORDER BY sequence DESC LIMIT 10`,
 		db`SELECT actor_id, operation, payload, UNIX_TIMESTAMP(created_at) AS epoch
 			FROM dealer_events WHERE guild_id=${g} AND table_id=${id} AND sequence=${r.seq}
-			AND operation IN ('bet','undo','undo-all','rebet','keep-winners') ORDER BY created_at DESC, request_id DESC LIMIT 50`
+			AND operation IN ('bet','undo','undo-all','rebet','keep-winners','approve-change')
+			AND (${!restricted} OR CASE WHEN operation='approve-change'
+				THEN JSON_UNQUOTE(JSON_EXTRACT(payload, '$.user'))=${u} ELSE actor_id=${u} END)
+			ORDER BY created_at DESC, request_id DESC LIMIT 50`
 	]);
-	const history = Array.from(
-		historyRows as { payload: string }[],
-		(h) => JSON.parse(h.payload) as Round
+	const history = Array.from(historyRows as { payload: string }[], (h) =>
+		visibleRound(JSON.parse(h.payload), u, owner)
 	);
 	const events = Array.from(
 		eventRows as {
 			actor_id: string;
-			operation: 'bet' | 'undo' | 'undo-all' | 'rebet' | 'keep-winners';
+			operation: 'bet' | 'undo' | 'undo-all' | 'rebet' | 'keep-winners' | 'approve-change';
 			payload: string;
 			epoch: string;
 		}[],
 		(event) => {
-			const payload = JSON.parse(event.payload) as Pick<Stake, 'slot' | 'amount'> | Stake[];
+			const payload = JSON.parse(event.payload) as
+				| (Pick<Stake, 'slot' | 'amount'> & { user?: string })
+				| Stake[];
 			const bets = Array.isArray(payload) ? payload : [payload];
 			const wagers =
 				event.operation === 'undo'
@@ -81,7 +115,10 @@ export async function dealerView(actor: Actor, id: string) {
 						]
 					: bets;
 			return wagers.map((bet) => ({
-				user: String(event.actor_id),
+				user:
+					event.operation === 'approve-change' && !Array.isArray(payload)
+						? String(payload.user)
+						: String(event.actor_id),
 				operation: event.operation,
 				slot: bet.slot,
 				amount: bet.amount,
@@ -136,13 +173,14 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 			requireValid(
 				prior.actor_id === u && prior.operation === op && (creating || prior.table_id === id)
 			);
-			return { id: String(prior.table_id) };
+			return { id: String(prior.table_id), repeated: true };
 		}
 		const key = creating ? crypto.randomUUID() : id;
 		const ref = key + ':' + request;
 		let r = initial();
 		let payload = get('amount');
 		let touched: number[] = [];
+		let audience: string[] | undefined;
 		if (creating) {
 			const raw = get('design');
 			requireValid(amount && raw.length <= 460000);
@@ -163,9 +201,19 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 			const d: Design = JSON.parse(row.design);
 			r = expire(JSON.parse(row.snapshot));
 			requireValid(String(r.seq) === get('seq'), '판이 변경되었습니다.');
-			const owner = row.owner_id === u;
+			const dealer = String(row.owner_id);
+			const owner = dealer === u;
 			const reserve = BigInt(r.reserve);
 			const active = r.phase === 'open' || r.phase === 'closed';
+			const debit = (user: string, value: bigint, date: string) =>
+				recordWager(tx, { guildId: g, sessionId: id, sequence: r.seq }, user, value, date, request);
+			const addStake = (user: string, slot: number, value: bigint, date: string) => {
+				const old = r.bets.find(
+					(bet) => bet.user === user && bet.slot === slot && bet.date === date
+				);
+				if (old) old.amount = String(BigInt(old.amount) + value);
+				else r.bets.push({ user, slot, amount: String(value), date });
+			};
 			const refund = async (b: Stake) => {
 				await moveFluer(tx, g, b.user, BigInt(b.amount), 'REFUND', ref);
 				const result =
@@ -174,6 +222,7 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 			};
 			if (op === 'bet' || op === 'undo' || undoAll || replay) {
 				requireValid(!owner && r.phase === 'open', '베팅이 마감되었거나 참여할 수 없습니다.');
+				if (r.privateWagers) audience = [dealer, u];
 				if (!replay && !undoAll)
 					requireValid(get('slot') !== '' && Number.isInteger(slot) && d.slots[slot]);
 				const matches = (b: Stake) => b.user === u && (undoAll || b.slot === slot);
@@ -202,23 +251,72 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 						wagers = [{ slot, amount: String(amount) }];
 					}
 					const date = getKoreanAttendanceDate();
-					const additions = wagers.map((bet) => ({ ...bet, user: u, date }));
-					for (const bet of additions) {
-						const old = r.bets.find((b) => b.user === u && b.slot === bet.slot && b.date === date);
-						if (old) old.amount = String(BigInt(old.amount) + BigInt(bet.amount));
-						else r.bets.push(bet);
-					}
+					for (const bet of wagers) addStake(u, bet.slot, BigInt(bet.amount), date);
 					requireValid(risk(d, r.bets) <= reserve, '딜러의 지급 한도를 초과했습니다.');
-					await recordWager(
-						tx,
-						{ guildId: g, sessionId: id, sequence: r.seq },
-						u,
-						total(additions),
-						date,
-						request
-					);
+					await debit(u, total(wagers), date);
 					touched = wagers.map((bet) => bet.slot);
 					payload = JSON.stringify(replay ? wagers : { ...wagers[0], date });
+				}
+			} else if (op === 'propose-change' || op === 'approve-change' || op === 'cancel-change') {
+				requireValid(r.phase === 'closed', '베팅 마감 후 정산 전에만 금액을 변경할 수 있습니다.');
+				const changes = (r.wagerChanges ??= []);
+				if (op === 'propose-change') {
+					const user = owner ? get('player') : u;
+					const bets = r.bets.filter((bet) => bet.user === user && bet.slot === slot);
+					const before = total(bets);
+					requireValid(get('slot') !== '' && before > 0n && amount && amount !== before);
+					requireValid(get('before') === String(before), '베팅 금액이 변경되었습니다.');
+					audience = [dealer, user];
+					requireValid(
+						!changes.some((change) => change.user === user && change.slot === slot),
+						'이 베팅에 이미 변경 제안이 있습니다.'
+					);
+					const change: WagerChange = {
+						id: request,
+						proposer: u,
+						user,
+						slot,
+						before: String(before),
+						amount: String(amount)
+					};
+					changes.push(change);
+					payload = JSON.stringify(change);
+				} else {
+					const change = changes.find((item) => item.id === get('change'));
+					requireValid(change && (owner || change.user === u), '변경 제안을 찾을 수 없습니다.');
+					if (r.privateWagers || op === 'cancel-change') audience = [dealer, change.user];
+					if (op === 'approve-change') {
+						requireValid(change.proposer !== u, '상대방의 동의가 필요합니다.');
+						const bets = r.bets.filter(
+							(bet) => bet.user === change.user && bet.slot === change.slot
+						);
+						const before = total(bets);
+						requireValid(String(before) === change.before, '베팅 금액이 변경되었습니다.');
+						const delta = BigInt(change.amount) - before;
+						if (delta > 0n) {
+							const date = getKoreanAttendanceDate();
+							addStake(change.user, change.slot, delta, date);
+							requireValid(risk(d, r.bets) <= reserve, '딜러의 지급 한도를 초과했습니다.');
+							await debit(change.user, delta, date);
+						} else {
+							let remaining = -delta;
+							const refunds: Stake[] = [];
+							// Reverse the newest debits first, keeping each debit's original wager date.
+							for (const bet of bets.sort((a, b) => b.date.localeCompare(a.date))) {
+								if (remaining === 0n) break;
+								const stake = BigInt(bet.amount);
+								const value = stake < remaining ? stake : remaining;
+								refunds.push({ ...bet, amount: String(value) });
+								bet.amount = String(stake - value);
+								remaining -= value;
+							}
+							r.bets = r.bets.filter((bet) => bet.amount !== '0');
+							requireValid(risk(d, r.bets) <= reserve, '딜러의 지급 한도를 초과했습니다.');
+							for (const bet of refunds) await refund(bet);
+						}
+					}
+					r.wagerChanges = changes.filter((item) => item.id !== change.id);
+					payload = JSON.stringify(change);
 				}
 			} else {
 				requireValid(owner || (actor.canManage && op === 'void'), '딜러 전용 기능입니다.');
@@ -234,9 +332,21 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 						payload = String(delta);
 						break;
 					}
+					case 'privacy': {
+						requireValid(!active && (payload === 'public' || payload === 'private'));
+						d.privateWagers = payload === 'private';
+						await tx`UPDATE dealer_tables SET design=${JSON.stringify(d)} WHERE guild_id=${g} AND id=${id}`;
+						break;
+					}
 					case 'start':
 						requireValid(!active && reserve > 0n);
-						r = { ...initial(), phase: 'open', seq: r.seq + 1, reserve: r.reserve };
+						r = {
+							...initial(),
+							phase: 'open',
+							seq: r.seq + 1,
+							reserve: r.reserve,
+							privateWagers: d.privateWagers
+						};
 						break;
 					case 'timer':
 						requireValid(r.phase === 'open' && /^\d{1,5}$/.test(payload));
@@ -250,6 +360,7 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 						requireValid(active);
 						for (const b of r.bets) await refund(b);
 						r.phase = 'void';
+						delete r.wagerChanges;
 						payload = JSON.stringify(r);
 						break;
 					case 'settle': {
@@ -267,6 +378,7 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 						if (s.burn) await changeSupply(tx, g, policy, -s.burn);
 						r.reserve = String(left);
 						r.phase = 'settled';
+						delete r.wagerChanges;
 						payload = JSON.stringify({
 							...r,
 							burn: String(s.burn),
@@ -284,17 +396,18 @@ export async function mutateDealer(actor: Actor, id: string, form: FormData) {
 			await tx`UPDATE dealer_tables SET snapshot=${JSON.stringify(r)},ended=${op === 'end' ? 1 : 0} WHERE guild_id=${g} AND id=${key}`;
 		}
 		await tx`INSERT INTO dealer_events (guild_id,request_id,table_id,actor_id,sequence,operation,payload) VALUES (${g},${request},${key},${u},${r.seq},${op},${payload})`;
-		const slotUpdate = touched.length
-			? {
-					seq: r.seq,
-					revision: r.revision ?? 0,
-					slots: touched.map((slot) => ({
-						slot,
-						total: String(total(r.bets.filter((bet) => bet.slot === slot)))
-					})),
-					recentBetRequests: r.recentBetRequests ?? []
-				}
-			: undefined;
-		return { id: key, slotUpdate };
+		const slotUpdate =
+			!r.privateWagers && touched.length
+				? {
+						seq: r.seq,
+						revision: r.revision ?? 0,
+						slots: touched.map((slot) => ({
+							slot,
+							total: String(total(r.bets.filter((bet) => bet.slot === slot)))
+						})),
+						recentBetRequests: r.recentBetRequests ?? []
+					}
+				: undefined;
+		return { id: key, slotUpdate, audience };
 	});
 }

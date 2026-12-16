@@ -29,8 +29,8 @@ export const actions: Actions = {
 			if (message) return fail(400, { message });
 			throw e;
 		}
-		const { id, slotUpdate } = mutation;
-		publishBettingUpdate(actor.guildId, id, slotUpdate);
+		const { id, slotUpdate, audience, repeated } = mutation;
+		if (!repeated) publishBettingUpdate(actor.guildId, id, slotUpdate, audience);
 		if (params.id === 'new') redirect(303, '/bets/dealer/' + id + '?guild=' + actor.guildId);
 		return { message: '', slotUpdate };
 	}

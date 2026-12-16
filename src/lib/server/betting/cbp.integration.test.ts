@@ -1,4 +1,4 @@
-import { dealerAction } from './dealer';
+import { dealerAction, dealerView, mutateDealer } from './dealer';
 import type { Reservation } from '../../economy/betting-reservations';
 import { afterAll, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { closeDB, getDB } from '../db';
@@ -91,6 +91,109 @@ integration('dealer collateral, conditional refunds, retries, net burns and clos
 	expect(await readWallet(db, guildId, b.userId)).toBe(2000n);
 	expect(await readWallet(db, guildId, owner.userId)).toBe(3425n);
 	expect((await readPolicy(db, guildId)).totalBurned).toBe(150n);
+});
+
+integration('private dealer wagers and closed-round changes are scoped and atomic', async () => {
+	const {
+		db,
+		guildId,
+		actors: [owner, a, b]
+	} = await fixture();
+	for (const actor of [owner, a, b]) await adjustFluer(guildId, actor.userId, owner.userId, 1000n);
+	let id = 'new';
+	let seq = '0';
+	const act = (actor: Actor, op: string, fields: Record<string, string> = {}) => {
+		const form = new FormData();
+		for (const [k, v] of Object.entries({
+			op,
+			request: crypto.randomUUID(),
+			seq,
+			slot: '0',
+			...fields
+		}))
+			form.set(k, v);
+		return mutateDealer(actor, id, form);
+	};
+	const design = {
+		title: 'Blackjack',
+		manual: true,
+		privateWagers: true,
+		outcomes: [],
+		slots: [{ name: 'Hand', odds: '2', rules: '', color: '' }],
+		image: '',
+		areas: []
+	};
+	id = (await act(owner, 'create', { amount: '300', design: JSON.stringify(design) })).id;
+	await act(owner, 'start');
+	seq = '1';
+	try {
+		setSystemTime(new Date('2026-12-15T14:58:00Z'));
+		const bet = await act(a, 'bet', { amount: '100' });
+		expect(bet.slotUpdate).toBeUndefined();
+		expect(bet.audience).toEqual([owner.userId, a.userId]);
+		await act(b, 'bet', { amount: '50' });
+		await expect(act(a, 'propose-change', { before: '100', amount: '200' })).rejects.toThrow();
+		await act(owner, 'close');
+		await expect(act(owner, 'privacy', { amount: 'public' })).rejects.toThrow();
+
+		const change = crypto.randomUUID();
+		await act(a, 'propose-change', { request: change, before: '100', amount: '200' });
+		expect(await readWallet(db, guildId, a.userId)).toBe(900n);
+		const bView = (await dealerView(b, id))!;
+		expect(bView.r.bets.map((bet) => bet.user)).toEqual([b.userId]);
+		expect(bView.r.wagerChanges).toEqual([]);
+		expect(bView.events.map((event) => event.user)).toEqual([b.userId]);
+		expect(bView.r.reserve).toBe('0');
+		expect((await dealerView(owner, id))?.r.wagerChanges?.[0].id).toBe(change);
+		await expect(act(a, 'approve-change', { change })).rejects.toThrow();
+		await expect(act({ ...b, canManage: true }, 'approve-change', { change })).rejects.toThrow();
+
+		setSystemTime(new Date('2026-12-15T15:01:00Z'));
+		const approval = crypto.randomUUID();
+		await Promise.all([
+			act(owner, 'approve-change', { change, request: approval }),
+			act(owner, 'approve-change', { change, request: approval })
+		]);
+		expect(await readWallet(db, guildId, a.userId)).toBe(800n);
+		expect(await readDailyWager(db, guildId, a.userId, '2026-12-16')).toBe(100n);
+		expect(
+			(await dealerView(a, id))?.events.some(
+				(e) => e.operation === 'approve-change' && e.amount === '200'
+			)
+		).toBe(true);
+
+		const excessive = crypto.randomUUID();
+		await act(owner, 'propose-change', {
+			request: excessive,
+			player: a.userId,
+			before: '200',
+			amount: '300'
+		});
+		await expect(act(a, 'approve-change', { change: excessive })).rejects.toThrow('지급 한도');
+		expect(await readWallet(db, guildId, a.userId)).toBe(800n);
+		await act(a, 'cancel-change', { change: excessive });
+
+		const reduction = crypto.randomUUID();
+		await act(owner, 'propose-change', {
+			request: reduction,
+			player: a.userId,
+			before: '200',
+			amount: '90'
+		});
+		await act(a, 'approve-change', { change: reduction });
+		expect(await readWallet(db, guildId, a.userId)).toBe(910n);
+		expect(await readDailyWager(db, guildId, a.userId, '2026-12-15')).toBe(90n);
+		expect(await readDailyWager(db, guildId, a.userId, '2026-12-16')).toBe(0n);
+		await act(owner, 'settle', { result: 'W' });
+		expect(await readWallet(db, guildId, a.userId)).toBe(1077n);
+		await act(owner, 'privacy', { amount: 'public' });
+		await act(owner, 'start');
+		const history = (await dealerView(b, id))?.history[0];
+		expect(history?.privateWagers).toBe(true);
+		expect(history?.bets.map((bet) => bet.user)).toEqual([b.userId]);
+	} finally {
+		setSystemTime();
+	}
 });
 
 afterAll(closeDB);

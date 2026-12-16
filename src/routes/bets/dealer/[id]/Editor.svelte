@@ -416,6 +416,23 @@
 		};
 	}}
 >
+	<div class="form-inline" role="group" aria-label="베팅 공개 범위">
+		<button
+			type="button"
+			aria-pressed={!d.privateWagers}
+			class:button-primary={!d.privateWagers}
+			onclick={() => (d.privateWagers = false)}>공개</button
+		>
+		<button
+			type="button"
+			aria-pressed={!!d.privateWagers}
+			class:button-primary={d.privateWagers}
+			onclick={() => (d.privateWagers = true)}>비공개</button
+		>
+	</div>
+	<p class="muted">
+		비공개 판에서는 딜러와 베팅한 플레이어만 해당 베팅의 칸과 금액을 볼 수 있습니다.
+	</p>
 	<input type="hidden" name="design" value={raw} /><input type="hidden" name="op" value="create" />
 	<label
 		>초기 준비금 ƒ<input name="amount" required pattern="[1-9][0-9]*" inputmode="numeric" /></label

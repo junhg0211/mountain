@@ -11,7 +11,14 @@ interface RealtimeTicket {
 
 interface RealtimeState {
 	tickets: Map<string, RealtimeTicket>;
-	publish: ((guildId: string, poolId?: string, slotUpdate?: DealerWagerUpdate) => void) | null;
+	publish:
+		| ((
+				guildId: string,
+				poolId?: string,
+				slotUpdate?: DealerWagerUpdate,
+				audience?: string[]
+		  ) => void)
+		| null;
 }
 
 const globalState = globalThis as typeof globalThis & { __mountainRealtime?: RealtimeState };
@@ -45,7 +52,8 @@ export function registerRealtimePublisher(publish: RealtimeState['publish']) {
 export function publishBettingUpdate(
 	guildId: string,
 	poolId?: string,
-	slotUpdate?: DealerWagerUpdate
+	slotUpdate?: DealerWagerUpdate,
+	audience?: string[]
 ) {
-	state.publish?.(guildId, poolId, slotUpdate);
+	state.publish?.(guildId, poolId, slotUpdate, audience);
 }

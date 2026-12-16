@@ -12,6 +12,7 @@ export type Area = {
 export type Design = {
 	title: string;
 	manual: boolean;
+	privateWagers?: boolean;
 	outcomes: string[];
 	slots: Slot[];
 	image: string;
@@ -20,12 +21,22 @@ export type Design = {
 	areas: Area[];
 };
 export type Stake = { user: string; slot: number; amount: string; date: string };
+export type WagerChange = {
+	id: string;
+	proposer: string;
+	user: string;
+	slot: number;
+	before: string;
+	amount: string;
+};
 export type Round = {
 	seq: number;
 	phase: 'ready' | 'open' | 'closed' | 'settled' | 'void';
 	until: number;
 	reserve: string;
 	bets: Stake[];
+	privateWagers?: boolean;
+	wagerChanges?: WagerChange[];
 	recentBetRequests?: string[];
 	revision?: number;
 	result: string;
@@ -57,6 +68,7 @@ export function valid(d: Design) {
 	return (
 		label(d.title) &&
 		typeof d.manual === 'boolean' &&
+		(d.privateWagers === undefined || typeof d.privateWagers === 'boolean') &&
 		Array.isArray(d.outcomes) &&
 		d.outcomes.length <= 128 &&
 		(d.manual || d.outcomes.length >= 2) &&

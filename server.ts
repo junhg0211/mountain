@@ -46,7 +46,7 @@ const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
 const server = createServer(handler);
 const sockets = new WebSocketServer({ noServer: true });
-const guildSockets = new Map<string, Set<WebSocket>>();
+const guildSockets = new Map<string, Map<WebSocket, string>>();
 const basecampSockets = new Map<string, Set<WebSocket>>();
 interface BasecampPresence {
 	id: string;
@@ -99,13 +99,13 @@ server.on('upgrade', (request, socket, head) => {
 		return;
 	}
 	sockets.handleUpgrade(request, socket, head, (websocket) => {
-		attachBettingSocket(websocket, context.guildId);
+		attachBettingSocket(websocket, context);
 	});
 });
 
-function attachBettingSocket(websocket: WebSocket, guildId: string) {
-	const clients = guildSockets.get(guildId) || new Set<WebSocket>();
-	clients.add(websocket);
+function attachBettingSocket(websocket: WebSocket, { guildId, userId }: { guildId: string; userId: string }) {
+	const clients = guildSockets.get(guildId) || new Map<WebSocket, string>();
+	clients.set(websocket, userId);
 	guildSockets.set(guildId, clients);
 	websocket.on('close', () => {
 		clients.delete(websocket);
@@ -1141,10 +1141,11 @@ async function moveBasecampMemberToVoiceChannel(
 	}
 }
 
-registerRealtimePublisher((guildId, poolId, slotUpdate) => {
+registerRealtimePublisher((guildId, poolId, slotUpdate, audience) => {
 	const message = JSON.stringify({ type: 'betting-update', poolId: poolId || null, slotUpdate });
-	for (const socket of guildSockets.get(guildId) || []) {
-		if (socket.readyState === WebSocket.OPEN) socket.send(message);
+	for (const [socket, userId] of guildSockets.get(guildId) ?? []) {
+		if (socket.readyState === WebSocket.OPEN && (!audience || audience.includes(userId)))
+			socket.send(message);
 	}
 });
 
@@ -1154,7 +1155,7 @@ server.listen(port, host, () => console.log(`Mountain listening on http://${host
 function closeRealtimeServer() {
 	stopBettingTurns();
 	registerRealtimePublisher(null);
-	for (const clients of guildSockets.values()) for (const socket of clients) socket.close(1001);
+	for (const clients of guildSockets.values()) for (const socket of clients.keys()) socket.close(1001);
 	for (const clients of basecampSockets.values()) for (const socket of clients) socket.close(1001);
 	sockets.close();
 	server.close();
