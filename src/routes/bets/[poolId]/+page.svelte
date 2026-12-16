@@ -657,12 +657,14 @@
 					</dl>
 					<dl class="side-rate">
 						<div>
-							<dt>구매율</dt>
+							<dt>Fluer 구매 가격</dt>
 							<dd>
-								<FluerAmount
-									value={view.personal.purchaseRate}
-									perUnit={view.personal.currencyUnit}
-								/>
+								{#if view.personal.purchaseEnabled && view.personal.purchasePrice}
+									{view.personal.purchasePrice}
+									{view.personal.currencyUnit} / <FluerAmount
+										value={view.personal.purchaseQuantity}
+									/>
+								{:else}—{/if}
 							</dd>
 						</div>
 					</dl>

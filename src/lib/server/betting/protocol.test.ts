@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { resolveReservation } from '../../economy/betting-reservations';
 import { MAX_FLUER, parseFluer } from '../economy/fluer/units';
 import { purchasePrice } from '../economy/fluer/purchase';
-import { PURCHASE_RATE } from '../economy/fluer/rate-policy';
+import { DEFAULT_PURCHASE_LOT_PRICE } from '../economy/fluer/rate-policy';
 import { targetAmount, upMultiplier, validateCondition } from './calculator';
 import { actionCost, bettingFee, canFinishBetting, splitPot } from './protocol';
 
@@ -59,7 +59,10 @@ describe('CBP arithmetic', () => {
 		expect(parseFluer('1.5')).toBeNull();
 		expect(parseFluer(String(MAX_FLUER + 1n))).toBeNull();
 		expect(parseFluer(String(MAX_FLUER))).toBe(MAX_FLUER);
-		expect(purchasePrice({ purchaseQuantity: 10_000n, purchaseRate: PURCHASE_RATE })).toBe('0.20');
+		expect(
+			purchasePrice({ purchaseQuantity: 10_000n, purchaseLotPrice: DEFAULT_PURCHASE_LOT_PRICE })
+		).toBe('0.20');
+		expect(purchasePrice({ purchaseQuantity: 15_000n, purchaseLotPrice: '1.23' })).toBe('1.85');
 	});
 });
 

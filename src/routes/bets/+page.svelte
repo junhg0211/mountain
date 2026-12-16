@@ -81,12 +81,6 @@
 							class="form-inline"
 						>
 							{@render formKeys()}
-							<span class="muted price-caption"
-								>{data.personal.purchasePrice}
-								{data.personal.currencyUnit} → <FluerAmount
-									value={data.personal.purchaseQuantity}
-								/></span
-							>
 							<button class="button-primary" disabled={pending}>Fluer 구매</button>
 						</form>
 					{:else if !data.personal.purchaseEnabled}
@@ -104,12 +98,14 @@
 						<dd><FluerAmount value={data.personal.wagered} /></dd>
 					</div>
 					<div class="metric">
-						<dt>구매율</dt>
+						<dt>Fluer 구매 가격</dt>
 						<dd>
-							<FluerAmount
-								value={data.personal.purchaseRate}
-								perUnit={data.personal.currencyUnit}
-							/>
+							{#if data.personal.purchaseEnabled && data.personal.purchasePrice}
+								{data.personal.purchasePrice}
+								{data.personal.currencyUnit} / <FluerAmount
+									value={data.personal.purchaseQuantity}
+								/>
+							{:else}—{/if}
 						</dd>
 					</div>
 				</dl>

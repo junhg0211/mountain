@@ -5,7 +5,11 @@ import { closeDB, getDB } from '../db';
 import { adjustBalance, getOrCreateBalance, getTotalSupply } from '../db/accounts';
 import { claimAttendance } from '../db/attendance';
 import { getKoreanAttendanceDate } from '../economy/korean-date';
-import { confirmFluerPurchase, createFluerQuote } from '../economy/fluer/purchase';
+import {
+	confirmFluerPurchase,
+	createFluerQuote,
+	setFluerPurchaseLotPrice
+} from '../economy/fluer/purchase';
 import { MAX_FLUER } from '../economy/fluer/units';
 import { transferFluer } from '../economy/fluer/transfer';
 import { adjustFluer, readPolicy, readWallet } from '../economy/fluer/wallet';
@@ -256,6 +260,38 @@ async function setupGame(owner: Actor, players: Actor[], base = '100', multiplie
 	return { sessionId, start };
 }
 
+integration('guild purchase prices charge exactly and expire outstanding quotes', async () => {
+	const {
+		db,
+		guildId,
+		playerIds: [buyer]
+	} = await fixture();
+	const otherGuildId = `other-${guildId}`;
+	await adjustBalance(guildId, buyer, '5.00', 'mint');
+	const completed = await createFluerQuote(guildId, buyer);
+	await confirmFluerPurchase(guildId, buyer, completed.id);
+	const old = await createFluerQuote(guildId, buyer);
+	const other = await createFluerQuote(otherGuildId, buyer);
+
+	await expect(setFluerPurchaseLotPrice(guildId, '0.001')).rejects.toThrow('range');
+	await setFluerPurchaseLotPrice(guildId, '1.23');
+	await expect(confirmFluerPurchase(guildId, buyer, old.id)).rejects.toThrow('quote');
+	expect(await confirmFluerPurchase(guildId, buyer, completed.id)).toEqual({
+		quantity: '10000',
+		price: '0.20'
+	});
+	expect(await fluerOverview(otherGuildId, buyer)).toMatchObject({ purchasePrice: other.price });
+	expect(await fluerOverview(guildId, buyer)).toMatchObject({ purchasePrice: '1.23' });
+	const quote = await createFluerQuote(guildId, buyer);
+	await setFluerPurchaseLotPrice(guildId, '1.23');
+	expect(await confirmFluerPurchase(guildId, buyer, quote.id)).toEqual({
+		quantity: '10000',
+		price: '1.23'
+	});
+	expect(await getOrCreateBalance(guildId, buyer)).toBe('3.57');
+	expect(await readWallet(db, guildId, buyer)).toBe(20_000n);
+});
+
 integration(
 	'attendance and purchases are atomic, exact, and idempotent; transfers preserve supply',
 	async () => {
@@ -279,10 +315,10 @@ integration(
 		await setCurrencyUnit(guildId, '산코인');
 		expect(await fluerOverview(guildId, a)).toMatchObject({
 			currencyUnit: '산코인',
-			purchaseRate: '50000'
+			purchasePrice: '0.20'
 		});
 		const quote = await createFluerQuote(guildId, a);
-		expect(quote).toMatchObject({ quantity: '10000', price: '0.20', rate: '50000' });
+		expect(quote).toMatchObject({ quantity: '10000', price: '0.20' });
 		const receipts = await Promise.all(
 			Array.from({ length: 4 }, () => confirmFluerPurchase(guildId, a, quote.id))
 		);

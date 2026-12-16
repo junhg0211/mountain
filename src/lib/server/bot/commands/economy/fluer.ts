@@ -118,9 +118,9 @@ async function execute(interaction: ChatInputCommandInteraction) {
 				.setLabel(t('Confirm purchase', '구매 확인', '購入を確認'));
 			await interaction.editReply({
 				content: t(
-					`${quote.price} ${unit} will be burned to issue ${quote.quantity} ƒ at ${quote.rate} ƒ/${unit}. Conversion back is unavailable.`,
-					`${quote.price} ${unit}을 소각하고 ${quote.quantity} ƒ를 지급합니다. 구매율 ${quote.rate} ƒ/${unit}. 역환전은 불가능합니다.`,
-					`${quote.price} ${unit}を焼却し、${quote.rate} ƒ/${unit}で${quote.quantity} ƒを付与します。逆両替はできません。`
+					`${quote.price} ${unit} will be burned to issue ${quote.quantity} ƒ. Conversion back is unavailable.`,
+					`${quote.price} ${unit}을 소각하고 ${quote.quantity} ƒ를 지급합니다. 역환전은 불가능합니다.`,
+					`${quote.price} ${unit}を焼却し、${quote.quantity} ƒを付与します。逆両替はできません。`
 				),
 				components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button)],
 				allowedMentions: { parse: [] }
@@ -154,7 +154,6 @@ async function execute(interaction: ChatInputCommandInteraction) {
 		];
 		if (command === 'info') {
 			lines.push(
-				`${t('Purchase rate', '구매율', '購入率')} ${wallet.purchaseRate} ƒ/${wallet.currencyUnit} · ${wallet.rateUpdatedAt}`,
 				`${t('Purchase lot', '구매 단위', '購入単位')} ${wallet.purchasePrice} ${wallet.currencyUnit} → ${wallet.purchaseQuantity} ƒ`,
 				`${t('Total supply', '총유통량', '総流通量')} ${wallet.totalSupply} ƒ`,
 				t(

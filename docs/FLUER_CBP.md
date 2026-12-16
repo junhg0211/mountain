@@ -7,7 +7,6 @@ Fluer is available for purchase using that currency.
 | Policy | Initial value |
 | --- | --- |
 | Purchase lot | 10,000 ƒ |
-| Fixed purchase rate | 50,000 ƒ per TOKUN |
 | Default purchase price | 0.20 TOKUN |
 | TOKUN burned on purchase | 100% of the price |
 | TOKUN purchases | Enabled |
@@ -17,10 +16,10 @@ Fluer is available for purchase using that currency.
 | Default Jump multiplier | ×2, with a derived Up multiplier of ×1.4 |
 
 Guild policy lives in `fluer_policy`. Use `purchase_enabled` to suspend purchases per server
-and `daily_purchase_limit` to cap the amount bought per Korean calendar day. The fixed purchase rate
-lives in [rate-policy.ts](../src/lib/server/economy/fluer/rate-policy.ts). The five-minute purchase
-quote shows both currencies and requires confirmation. A guild policy change to the purchase lot
-invalidates an outstanding quote. Purchases with non-integral TOKUN cents round up to the next cent.
+and `daily_purchase_limit` to cap the amount bought per Korean calendar day. Server managers can
+set the price for 10,000 ƒ in the settings dashboard. The five-minute purchase quote shows both
+currencies and requires confirmation. Changing the price or lot size invalidates outstanding quotes.
+For a different lot size, the proportional cost rounds up to the next TOKUN cent.
 Fluer can be sent to other human members of the same server. It cannot be redeemed for TOKUN or cash.
 
 ## Rounds and settlement

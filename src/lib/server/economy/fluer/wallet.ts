@@ -1,7 +1,7 @@
 import type { SQL, TransactionSQL } from 'bun';
 import { getDB } from '../../db';
 import { MAX_FLUER } from './units';
-import { PURCHASE_RATE, type FluerSupply } from './rate-policy';
+import type { FluerSupply } from './rate-policy';
 
 export class FluerError extends Error {
 	constructor(public code: 'balance' | 'range' | 'purchase-disabled' | 'quote' | 'purchase-limit') {
@@ -13,6 +13,7 @@ type Row = Record<string, unknown>;
 
 export interface FluerPolicy extends FluerSupply {
 	purchaseQuantity: bigint;
+	purchaseLotPrice: string;
 	purchaseEnabled: boolean;
 	dailyPurchaseLimit: bigint | null;
 	defaultMultiplier: string;
@@ -26,8 +27,7 @@ export async function readPolicy(db: SQL, guildId: string, lock = false): Promis
 	const rows = await db.unsafe(
 		`SELECT CAST(purchase_quantity AS CHAR) AS purchase_quantity, purchase_enabled,
 			CAST(daily_purchase_limit AS CHAR) AS daily_purchase_limit,
-			default_multiplier,
-			rate_updated_at,
+			default_multiplier, CAST(purchase_lot_price AS CHAR) AS purchase_lot_price,
 			CAST(total_minted AS CHAR) AS total_minted, CAST(total_burned AS CHAR) AS total_burned
 		FROM fluer_policy WHERE guild_id=? ${lock ? 'FOR UPDATE' : ''}`,
 		[guildId]
@@ -37,12 +37,11 @@ export async function readPolicy(db: SQL, guildId: string, lock = false): Promis
 	const totalBurned = BigInt(String(row.total_burned));
 	return {
 		purchaseQuantity: BigInt(String(row.purchase_quantity)),
+		purchaseLotPrice: String(row.purchase_lot_price),
 		purchaseEnabled: Number(row.purchase_enabled) === 1,
 		dailyPurchaseLimit:
 			row.daily_purchase_limit === null ? null : BigInt(String(row.daily_purchase_limit)),
 		defaultMultiplier: String(row.default_multiplier),
-		purchaseRate: PURCHASE_RATE,
-		rateUpdatedAt: new Date(row.rate_updated_at as Date | string).toISOString(),
 		totalMinted,
 		totalBurned,
 		totalSupply: totalMinted - totalBurned

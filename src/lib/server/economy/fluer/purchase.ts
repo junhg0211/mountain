@@ -1,16 +1,38 @@
 import { getDB } from '../../db';
 import { adjustBalanceInTransaction } from '../../db/accounts';
 import { getKoreanAttendanceDate } from '../korean-date';
-import { centsToMoney, parseMoney } from '../money';
+import { centsToMoney, moneyToCents, parseMoney } from '../money';
+import { PURCHASE_LOT_QUANTITY } from './rate-policy';
 import { MAX_FLUER } from './units';
 import { changeSupply, FluerError, lockPolicy, moveFluer, type FluerPolicy } from './wallet';
 
 const QUOTE_TTL_MS = 5 * 60_000;
 
-export function purchasePrice(policy: Pick<FluerPolicy, 'purchaseQuantity' | 'purchaseRate'>) {
-	// Round up to the next TOKUN cent when the configured quantity does not divide the rate.
-	const cents = (policy.purchaseQuantity * 100n + policy.purchaseRate - 1n) / policy.purchaseRate;
+export function purchasePrice(policy: Pick<FluerPolicy, 'purchaseQuantity' | 'purchaseLotPrice'>) {
+	const lotCents = moneyToCents(policy.purchaseLotPrice);
+	// Existing policies may sell a different quantity. Round its cost up to a cent.
+	const cents =
+		(policy.purchaseQuantity * lotCents + PURCHASE_LOT_QUANTITY - 1n) / PURCHASE_LOT_QUANTITY;
 	return parseMoney(centsToMoney(cents));
+}
+
+export async function setFluerPurchaseLotPrice(guildId: string, value: string) {
+	const price = parseMoney(value);
+	if (!price) throw new FluerError('range');
+	const db = await getDB();
+	await db.begin(async (tx) => {
+		const policy = await lockPolicy(tx, guildId);
+		if (price === policy.purchaseLotPrice) return;
+		if (!purchasePrice({ ...policy, purchaseLotPrice: price })) throw new FluerError('range');
+		await tx`
+			UPDATE fluer_policy SET purchase_lot_price=${price}, rate_updated_at=CURRENT_TIMESTAMP(6)
+			WHERE guild_id=${guildId}
+		`;
+		await tx`
+			UPDATE fluer_purchase_quotes SET expires_at=0
+			WHERE guild_id=${guildId} AND purchased_at IS NULL AND expires_at>${Date.now()}
+		`;
+	});
 }
 
 export async function createFluerQuote(guildId: string, userId: string) {
@@ -26,16 +48,16 @@ export async function createFluerQuote(guildId: string, userId: string) {
 			DELETE FROM fluer_purchase_quotes
 			WHERE guild_id=${guildId} AND expires_at<${now} AND purchased_at IS NULL
 		`;
+		// A zero legacy rate marks quotes priced directly in TOKUN.
 		await tx`
 			INSERT INTO fluer_purchase_quotes (guild_id, id, user_id, quantity, rate, price, expires_at)
 			VALUES (${guildId}, ${id}, ${userId}, ${String(policy.purchaseQuantity)},
-				${String(policy.purchaseRate)}, ${price}, ${now + QUOTE_TTL_MS})
+				0, ${price}, ${now + QUOTE_TTL_MS})
 		`;
 		return {
 			id,
 			price,
-			quantity: String(policy.purchaseQuantity),
-			rate: String(policy.purchaseRate)
+			quantity: String(policy.purchaseQuantity)
 		};
 	});
 }
@@ -45,7 +67,7 @@ export async function confirmFluerPurchase(guildId: string, userId: string, quot
 	return db.begin(async (tx) => {
 		const policy = await lockPolicy(tx, guildId);
 		const [quote] = await tx`
-			SELECT CAST(quantity AS CHAR) AS quantity, CAST(rate AS CHAR) AS rate,
+			SELECT CAST(quantity AS CHAR) AS quantity,
 				price, expires_at, purchased_at
 			FROM fluer_purchase_quotes WHERE guild_id=${guildId} AND id=${quoteId} AND user_id=${userId}
 			FOR UPDATE
@@ -60,7 +82,6 @@ export async function confirmFluerPurchase(guildId: string, userId: string, quot
 		if (
 			Number(quote.expires_at) < Date.now() ||
 			quantity !== policy.purchaseQuantity ||
-			BigInt(quote.rate) !== policy.purchaseRate ||
 			price !== purchasePrice(policy)
 		)
 			throw new FluerError('quote');

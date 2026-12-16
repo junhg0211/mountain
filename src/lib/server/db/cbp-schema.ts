@@ -29,6 +29,7 @@ export const CBP_TABLES = [
 		guild_id VARCHAR(255) PRIMARY KEY,
 		attendance_reward BIGINT UNSIGNED NOT NULL DEFAULT 10000,
 		purchase_quantity BIGINT UNSIGNED NOT NULL DEFAULT 10000,
+		purchase_lot_price DECIMAL(15,2) NOT NULL DEFAULT 0.20 CHECK (purchase_lot_price > 0),
 		purchase_enabled BOOLEAN NOT NULL DEFAULT TRUE,
 		daily_purchase_limit BIGINT UNSIGNED,
 		daily_wager_limit BIGINT UNSIGNED NOT NULL DEFAULT 1000000,

@@ -424,7 +424,9 @@ function personalPanel(view: SessionView, language: Language, canManage: boolean
 		`**${t('Fluer balance', 'Fluer 잔액', 'Fluer残高')}** ${p.balance} ƒ`,
 		`${t('Wagered today', '오늘 베팅액', '今日のベット額')} ${p.wagered} ƒ`,
 		`${t('Committed / maximum additional', '현재 지불액 / 최대 추가 부담액', '支払済み / 最大追加負担')} ${p.committed} / ${p.maximumAdditional} ƒ`,
-		`${t('Purchase rate', '구매율', '購入率')} ${p.purchaseRate} ƒ/${p.currencyUnit}`,
+		p.purchaseEnabled && p.purchasePrice
+			? `${t('Purchase price', '구매 가격', '購入価格')} ${p.purchasePrice} ${p.currencyUnit} → ${p.purchaseQuantity} ƒ`
+			: '',
 		view.round
 			? `${t('Stage', '베팅 단계', 'ベット段階')} ${view.round.stage} · N = ${view.round.counter} · ${view.round.target} ƒ`
 			: ''

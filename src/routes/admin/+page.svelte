@@ -478,6 +478,25 @@
 			</form>
 			<form
 				method="POST"
+				action={`?/fluerPurchasePrice&guild=${selectedGuild.id}`}
+				class="fluer-price-settings"
+			>
+				<input type="hidden" name="guildId" value={selectedGuild.id} />
+				<h3>플루어 구매 가격</h3>
+				<label>
+					10,000 플루어 가격 ({selectedGuild.currencyUnit})
+					<input
+						name="price"
+						inputmode="decimal"
+						value={selectedGuild.fluerPurchaseLotPrice}
+						maxlength="16"
+						required
+					/>
+				</label>
+				<button>구매 가격 저장</button>
+			</form>
+			<form
+				method="POST"
 				action={`?/attendance&guild=${selectedGuild.id}`}
 				class="attendance-settings"
 			>
@@ -1318,12 +1337,14 @@
 		border-top: 1px solid #292e39;
 		padding-top: 26px;
 	}
+	.fluer-price-settings,
 	.attendance-settings,
 	.voice-settings,
 	.monthly-burn-settings {
 		border-top: 1px solid #292e39;
 		padding-top: 26px;
 	}
+	.fluer-price-settings h3,
 	.attendance-settings h3,
 	.attendance-settings p,
 	.voice-settings h3,

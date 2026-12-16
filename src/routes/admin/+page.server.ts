@@ -49,6 +49,9 @@ import {
 	type ReserveCurrencyOperation,
 	setFiatEconomySettings
 } from '$lib/server/db/fiat-economy';
+import { setFluerPurchaseLotPrice } from '$lib/server/economy/fluer/purchase';
+import { FluerError } from '$lib/server/economy/fluer/wallet';
+import { DEFAULT_PURCHASE_LOT_PRICE } from '$lib/server/economy/fluer/rate-policy';
 import { moneyToCents, parseMoney } from '$lib/server/economy/money';
 import { formatMoneyDisplay, formatSignificantDigits } from '$lib/economy/money-display';
 import { selectGuildContext } from '$lib/server/guild-context';
@@ -74,9 +77,11 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 			COALESCE(gs.monthly_burn_day, 1) AS monthly_burn_day,
 			COALESCE(gs.monthly_burn_hour, 12) AS monthly_burn_hour,
 			COALESCE(gs.monthly_burn_minute, 0) AS monthly_burn_minute,
-			gs.notification_channel_id
+			gs.notification_channel_id,
+			COALESCE(CAST(fp.purchase_lot_price AS CHAR), ${DEFAULT_PURCHASE_LOT_PRICE}) AS fluer_purchase_lot_price
 		FROM user_guilds ug
 		LEFT JOIN guild_settings gs ON gs.guild_id = ug.guild_id
+		LEFT JOIN fluer_policy fp ON fp.guild_id = ug.guild_id
 		WHERE ug.user_id = ${user.id}
 		ORDER BY ug.guild_name
 	`;
@@ -98,10 +103,12 @@ export const load: PageServerLoad = async ({ cookies, url }) => {
 				monthly_burn_hour: unknown;
 				monthly_burn_minute: unknown;
 				notification_channel_id: unknown;
+				fluer_purchase_lot_price: unknown;
 			}) => ({
 				id: String(row.guild_id),
 				name: String(row.guild_name),
 				currencyUnit: String(row.currency_unit),
+				fluerPurchaseLotPrice: String(row.fluer_purchase_lot_price),
 				publicBalanceEnabled: Boolean(row.public_balance_enabled),
 				rankingEnabled: Boolean(row.ranking_enabled),
 				attendanceReward: Number(row.attendance_reward).toFixed(2),
@@ -529,6 +536,33 @@ export const actions: Actions = {
 			return fail(400, { message: '경제 단위는 1~16자로 입력해 주세요.' });
 		await setCurrencyUnit(guildId, unit);
 		return { success: true, message: `경제 단위를 ${unit}(으)로 변경했습니다.` };
+	},
+	fluerPurchasePrice: async ({ cookies, request }) => {
+		const user = await getSessionUser(cookies);
+		if (!user) return fail(401, { message: '로그인이 필요합니다.' });
+		const form = await request.formData();
+		const guildId = String(form.get('guildId') || '');
+		const price = parseMoney(String(form.get('price') || '').trim());
+		if (!price)
+			return fail(400, { message: '구매 가격을 0.01 이상, 소수점 둘째 자리까지 입력해 주세요.' });
+		const db = await getDB();
+		const rows = await db`
+			SELECT permissions FROM user_guilds
+			WHERE user_id=${user.id} AND guild_id=${guildId} LIMIT 1
+		`;
+		if (rows.length !== 1 || !canManageGuild(String(rows[0].permissions)))
+			return fail(403, { message: '서버 관리 권한이 필요합니다.' });
+		const membership = await getLiveGuildMembership(guildId, user.id);
+		if (!membership || (!membership.isOwner && !canManageGuild(membership.permissions)))
+			return fail(403, { message: '현재 Discord 서버 관리 권한이 필요합니다.' });
+		try {
+			await setFluerPurchaseLotPrice(guildId, price);
+		} catch (error) {
+			if (error instanceof FluerError && error.code === 'range')
+				return fail(400, { message: '현재 구매 단위에 적용할 수 있는 가격 범위를 초과했습니다.' });
+			throw error;
+		}
+		return { success: true, message: '10,000 플루어 구매 가격을 저장했습니다.' };
 	},
 	attendance: async ({ cookies, request }) => {
 		const user = await getSessionUser(cookies);
