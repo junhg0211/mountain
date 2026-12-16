@@ -7,10 +7,10 @@ import {
 	type PaymentSchedule
 } from '$lib/server/economy/schedules';
 import { InsufficientBalanceError } from './accounts';
-import { addGuildMemberRole, getGuildMember, getGuildRoles, removeGuildMemberRole } from '$lib/server/discord/users';
+import { addGuildMemberRole, DiscordRoleUpdateError, getGuildMember, getGuildRoles, removeGuildMemberRole } from '$lib/server/discord/users';
 
 function money(value: unknown) {
-	return Number(value).toFixed(2);
+	return centsToMoney(moneyToCents(String(value)));
 }
 
 export async function listRolePlans(guildId: string, includeInactive = false) {
@@ -62,33 +62,106 @@ export async function getUserAutomaticPayments(guildId: string, userId: string) 
 	};
 }
 
-export async function subscribeRole(guildId: string, userId: string, planId: string) {
-	const db = await getDB();
-	return db.begin(async (tx) => {
-		const plans = await tx`SELECT id, monthly_price FROM role_subscription_plans WHERE id=${planId} AND guild_id=${guildId} AND active=TRUE FOR UPDATE`;
-		if (plans.length !== 1) throw new Error('ROLE_PLAN_NOT_FOUND');
-		const active = await tx`SELECT id FROM role_subscriptions WHERE guild_id=${guildId} AND user_id=${userId} AND status='active' FOR UPDATE`;
-		if (active.length) throw new Error('ACTIVE_ROLE_SUBSCRIPTION');
-		await tx`INSERT IGNORE INTO accounts (guild_id,user_id) VALUES (${guildId},${userId})`;
-		const accounts = await tx`SELECT balance FROM accounts WHERE guild_id=${guildId} AND user_id=${userId} FOR UPDATE`;
-		const price = money(plans[0].monthly_price);
-		if (moneyToCents(money(accounts[0].balance)) < moneyToCents(price)) throw new InsufficientBalanceError();
-		await tx`UPDATE accounts SET balance=balance-${price} WHERE guild_id=${guildId} AND user_id=${userId}`;
-		await tx`INSERT INTO transactions (guild_id,sender_id,recipient_id,amount,transaction_type) VALUES (${guildId},${userId},${null},${price},'role_subscription')`;
-		await tx`INSERT INTO role_subscriptions (plan_id,guild_id,user_id,status,next_charge_at,last_error)
-			VALUES (${planId},${guildId},${userId},'active',${nextRoleChargeAt()},NULL)
-			ON DUPLICATE KEY UPDATE status='active',next_charge_at=VALUES(next_charge_at),last_error=NULL`;
-		const ids = await tx`SELECT id FROM role_subscriptions WHERE plan_id=${planId} AND user_id=${userId}`;
-		await tx`INSERT INTO automatic_payment_runs (payment_type,reference_id,run_key,guild_id,amount,status)
-			VALUES ('role_subscription',${String(ids[0].id)},${`signup:${Date.now()}`},${guildId},${price},'success')`;
-		return { subscriptionId: String(ids[0].id), price };
+export class RoleSubscriptionError extends Error {
+	constructor(readonly code: 'plan' | 'active' | 'member' | 'discord' | 'rolePermission' | 'subscription') {
+		super(code);
+	}
+}
+
+async function subscriptionMember(guildId: string, userId: string) {
+	return getGuildMember(guildId, userId).catch((error) => {
+		console.error('Subscription member lookup failed:', error);
+		throw new RoleSubscriptionError('discord');
 	});
 }
 
-export async function cancelRoleSubscription(guildId: string, userId: string, subscriptionId: string) {
+async function changeSubscriptionRole(
+	change: typeof addGuildMemberRole, guildId: string, userId: string, roleId: string
+) {
+	await change(guildId, userId, roleId).catch((error) => {
+		console.error('Subscription role update failed:', error);
+		if (error instanceof DiscordRoleUpdateError && error.status === 403)
+			throw new RoleSubscriptionError('rolePermission');
+		throw new RoleSubscriptionError('discord');
+	});
+}
+
+export async function subscribeRole(guildId: string, userId: string, planId: string) {
+	if (!/^[1-9][0-9]{0,18}$/.test(planId)) throw new RoleSubscriptionError('plan');
 	const db = await getDB();
-	await db`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error=NULL
+	let grantedRole: string | undefined;
+	try {
+		return await db.begin(async (tx) => {
+			const plans = await tx`SELECT role_id, monthly_price FROM role_subscription_plans
+				WHERE id=${planId} AND guild_id=${guildId} AND active=TRUE FOR UPDATE`;
+			if (plans.length !== 1) throw new RoleSubscriptionError('plan');
+			const roleId = String(plans[0].role_id);
+			await tx`INSERT IGNORE INTO accounts (guild_id,user_id) VALUES (${guildId},${userId})`;
+			const accounts = await tx`SELECT balance FROM accounts WHERE guild_id=${guildId} AND user_id=${userId} FOR UPDATE`;
+			const active = await tx`SELECT plan_id FROM role_subscriptions
+				WHERE guild_id=${guildId} AND user_id=${userId} AND status='active' FOR UPDATE`;
+			if (active.length && String(active[0].plan_id) !== planId) throw new RoleSubscriptionError('active');
+			const price = money(plans[0].monthly_price);
+			if (!active.length && moneyToCents(money(accounts[0].balance)) < moneyToCents(price))
+				throw new InsufficientBalanceError();
+
+			const member = await subscriptionMember(guildId, userId);
+			if (!member) throw new RoleSubscriptionError('member');
+			if (active.length) {
+				if (!member.roles?.includes(roleId))
+					await changeSubscriptionRole(addGuildMemberRole, guildId, userId, roleId);
+				return { roleId, price, alreadyActive: true };
+			}
+			await tx`UPDATE accounts SET balance=balance-${price} WHERE guild_id=${guildId} AND user_id=${userId}`;
+			await tx`INSERT INTO transactions (guild_id,sender_id,recipient_id,amount,transaction_type)
+				VALUES (${guildId},${userId},NULL,${price},'role_subscription')`;
+			await tx`INSERT INTO role_subscriptions (plan_id,guild_id,user_id,status,next_charge_at,last_error)
+				VALUES (${planId},${guildId},${userId},'active',${nextRoleChargeAt()},NULL)
+				ON DUPLICATE KEY UPDATE status='active',next_charge_at=VALUES(next_charge_at),last_error=NULL`;
+			const ids = await tx`SELECT id FROM role_subscriptions WHERE plan_id=${planId} AND guild_id=${guildId} AND user_id=${userId}`;
+			await tx`INSERT INTO automatic_payment_runs (payment_type,reference_id,run_key,guild_id,amount,status)
+				VALUES ('role_subscription',${String(ids[0].id)},${`signup:${Date.now()}`},${guildId},${price},'success')`;
+			if (!member.roles?.includes(roleId)) {
+				grantedRole = roleId;
+				await changeSubscriptionRole(addGuildMemberRole, guildId, userId, roleId).catch((error) => {
+					if (error instanceof RoleSubscriptionError && error.code === 'rolePermission') grantedRole = undefined;
+					throw error;
+				});
+			}
+			return { roleId, price, alreadyActive: false };
+		});
+	} catch (error) {
+		const roleId = grantedRole;
+		if (roleId) {
+			await db.begin(async (tx) => {
+				const plans = await tx`SELECT id FROM role_subscription_plans
+					WHERE id=${planId} AND guild_id=${guildId} FOR UPDATE`;
+				if (!plans.length) return;
+				const active = await tx`SELECT id FROM role_subscriptions
+					WHERE plan_id=${planId} AND guild_id=${guildId} AND user_id=${userId} AND status='active'`;
+				if (!active.length) await removeGuildMemberRole(guildId, userId, roleId);
+			}).catch((cleanupError) => console.error('Subscription signup rollback failed:', cleanupError));
+		}
+		throw error;
+	}
+}
+
+export async function cancelRoleSubscription(guildId: string, userId: string, subscriptionId: string) {
+	if (!/^[1-9][0-9]{0,18}$/.test(subscriptionId)) throw new RoleSubscriptionError('subscription');
+	const db = await getDB();
+	const subscriptions = await db`SELECT plan_id FROM role_subscriptions
 		WHERE id=${subscriptionId} AND guild_id=${guildId} AND user_id=${userId}`;
+	if (!subscriptions.length) throw new RoleSubscriptionError('subscription');
+	const planId = String(subscriptions[0].plan_id);
+	await db.begin(async (tx) => {
+		const plans = await tx`SELECT role_id FROM role_subscription_plans WHERE id=${planId} AND guild_id=${guildId} FOR UPDATE`;
+		const active = await tx`SELECT id FROM role_subscriptions
+			WHERE id=${subscriptionId} AND guild_id=${guildId} AND user_id=${userId} AND status='active' FOR UPDATE`;
+		if (!plans.length || !active.length) return;
+		await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error=NULL
+			WHERE id=${subscriptionId} AND guild_id=${guildId} AND user_id=${userId}`;
+		await changeSubscriptionRole(removeGuildMemberRole, guildId, userId, String(plans[0].role_id));
+	});
 }
 
 export async function createScheduledTransfer(guildId: string, senderId: string, recipientId: string, amount: string, schedule: PaymentSchedule) {
@@ -156,61 +229,68 @@ export async function processDueScheduledTransfers(now = Date.now()) {
 export async function processDueRoleSubscriptions(now = Date.now()) {
 	const db = await getDB();
 	const completed: Array<{ guildId: string; userId: string; amount: string }> = [];
-	const due = await db`SELECT rs.id,rs.plan_id,rs.guild_id,rs.user_id,rp.role_id
-		FROM role_subscriptions rs JOIN role_subscription_plans rp ON rp.id=rs.plan_id
-		WHERE rs.status='active' AND rs.next_charge_at<=${now} ORDER BY rs.next_charge_at LIMIT 50`;
+	const due = await db`SELECT id,plan_id,guild_id,user_id FROM role_subscriptions
+		WHERE status='active' AND next_charge_at<=${now} ORDER BY next_charge_at LIMIT 50`;
 	for (const item of due) {
-		const guildId = String(item.guild_id), userId = String(item.user_id), roleId = String(item.role_id), id = String(item.id), planId = String(item.plan_id);
-		const [roles, member] = await Promise.all([
-			getGuildRoles(guildId).catch(() => undefined), getGuildMember(guildId, userId).catch(() => undefined)
-		]);
-		if (roles && !roles.some((role) => role.id === roleId && !role.managed)) {
-			await db.begin(async (tx) => {
-				await tx`UPDATE role_subscription_plans SET active=FALSE WHERE id=${planId}`;
-				await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error='Discord 역할이 삭제되었거나 관리할 수 없습니다.' WHERE plan_id=${planId} AND status='active'`;
-			});
-			continue;
-		}
-		if (member === null) {
-			await db`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error='서버 구성원을 찾을 수 없습니다.' WHERE id=${id}`;
-			await removeGuildMemberRole(guildId, userId, roleId).catch(() => undefined);
-			continue;
-		}
-		if (member && !member.roles?.includes(roleId)) {
-			try { await addGuildMemberRole(guildId, userId, roleId); }
-			catch (error) {
-				if (error instanceof Error && /\((403|404)\)/.test(error.message)) {
-					await db.begin(async (tx) => {
-						await tx`UPDATE role_subscription_plans SET active=FALSE WHERE id=${planId}`;
-						await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error='Discord 역할을 지급할 수 없습니다.' WHERE plan_id=${planId} AND status='active'`;
-					});
+		const guildId = String(item.guild_id), userId = String(item.user_id);
+		const id = String(item.id), planId = String(item.plan_id);
+		try {
+			const amount = await db.begin(async (tx) => {
+				const plans = await tx`SELECT role_id,monthly_price,active FROM role_subscription_plans
+					WHERE id=${planId} AND guild_id=${guildId} FOR UPDATE`;
+				const accounts = await tx`SELECT balance FROM accounts WHERE guild_id=${guildId} AND user_id=${userId} FOR UPDATE`;
+				const rows = await tx`SELECT status,next_charge_at FROM role_subscriptions
+					WHERE id=${id} AND guild_id=${guildId} FOR UPDATE`;
+				if (!plans.length || rows[0]?.status !== 'active' || Number(rows[0].next_charge_at) > now) return;
+				const plan = plans[0], roleId = String(plan.role_id);
+				const amount = money(plan.monthly_price), runKey = String(rows[0].next_charge_at);
+				const [member, roles] = await Promise.all([subscriptionMember(guildId, userId), getGuildRoles(guildId)]);
+				const roleExists = roles.some((role) => role.id === roleId && !role.managed);
+				if (!roleExists) {
+					await tx`UPDATE role_subscription_plans SET active=FALSE WHERE id=${planId} AND guild_id=${guildId}`;
+					await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,
+						last_error='Discord 역할이 삭제되었거나 관리할 수 없습니다.'
+						WHERE plan_id=${planId} AND guild_id=${guildId} AND status='active'`;
+					return;
 				}
-				continue;
-			}
+				if (!member || !plan.active) {
+					const reason = member ? '상품이 비활성화되었습니다.' : '서버 구성원을 찾을 수 없습니다.';
+					await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error=${reason}
+						WHERE id=${id} AND guild_id=${guildId}`;
+					if (member?.roles?.includes(roleId))
+						await changeSubscriptionRole(removeGuildMemberRole, guildId, userId, roleId);
+					return;
+				}
+				const next = nextRoleChargeAt(now);
+				const duplicate = await tx`SELECT id FROM automatic_payment_runs WHERE payment_type='role_subscription'
+					AND reference_id=${id} AND run_key=${runKey} AND guild_id=${guildId}`;
+				if (duplicate.length) {
+					await tx`UPDATE role_subscriptions SET next_charge_at=${next} WHERE id=${id} AND guild_id=${guildId}`;
+					return;
+				}
+				if (!accounts.length || moneyToCents(money(accounts[0].balance)) < moneyToCents(amount)) {
+					await tx`INSERT INTO automatic_payment_runs (payment_type,reference_id,run_key,guild_id,amount,status,error_message)
+						VALUES ('role_subscription',${id},${runKey},${guildId},${amount},'failed','잔액 부족으로 자동 해지')`;
+					await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error='잔액 부족으로 자동 해지되었습니다.'
+						WHERE id=${id} AND guild_id=${guildId}`;
+					if (member.roles?.includes(roleId))
+						await changeSubscriptionRole(removeGuildMemberRole, guildId, userId, roleId);
+					return;
+				}
+				await tx`UPDATE accounts SET balance=balance-${amount} WHERE guild_id=${guildId} AND user_id=${userId}`;
+				await tx`INSERT INTO transactions (guild_id,sender_id,recipient_id,amount,transaction_type)
+					VALUES (${guildId},${userId},NULL,${amount},'role_subscription')`;
+				await tx`INSERT INTO automatic_payment_runs (payment_type,reference_id,run_key,guild_id,amount,status)
+					VALUES ('role_subscription',${id},${runKey},${guildId},${amount},'success')`;
+				await tx`UPDATE role_subscriptions SET next_charge_at=${next},last_error=NULL WHERE id=${id} AND guild_id=${guildId}`;
+				if (!member.roles?.includes(roleId))
+					await changeSubscriptionRole(addGuildMemberRole, guildId, userId, roleId);
+				return amount;
+			});
+			if (amount) completed.push({ guildId, userId, amount });
+		} catch (error) {
+			console.error(`Role subscription renewal failed for ${id}:`, error);
 		}
-		const success = await db.begin(async (tx) => {
-			const rows = await tx`SELECT rs.*,rp.monthly_price,rp.active FROM role_subscriptions rs JOIN role_subscription_plans rp ON rp.id=rs.plan_id WHERE rs.id=${id} FOR UPDATE`;
-			if (!rows.length || rows[0].status !== 'active' || Number(rows[0].next_charge_at) > now) return false;
-			const row = rows[0] as Record<string, unknown>, amount = money(row.monthly_price), runKey = String(row.next_charge_at);
-			if (!Boolean(row.active)) { await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error='상품이 비활성화되었습니다.' WHERE id=${id}`; return false; }
-			const duplicate = await tx`SELECT id FROM automatic_payment_runs WHERE payment_type='role_subscription' AND reference_id=${id} AND run_key=${runKey}`;
-			if (duplicate.length) { await tx`UPDATE role_subscriptions SET next_charge_at=${nextRoleChargeAt(now)} WHERE id=${id}`; return false; }
-			await tx`INSERT IGNORE INTO accounts (guild_id,user_id) VALUES (${guildId},${userId})`;
-			const accounts = await tx`SELECT balance FROM accounts WHERE guild_id=${guildId} AND user_id=${userId} FOR UPDATE`;
-			if (!accounts.length || moneyToCents(money(accounts[0].balance)) < moneyToCents(amount)) {
-				await tx`INSERT INTO automatic_payment_runs (payment_type,reference_id,run_key,guild_id,amount,status,error_message) VALUES ('role_subscription',${id},${runKey},${guildId},${amount},'failed','잔액 부족으로 자동 해지')`;
-				await tx`UPDATE role_subscriptions SET status='cancelled',next_charge_at=NULL,last_error='잔액 부족으로 자동 해지되었습니다.' WHERE id=${id}`;
-				return false;
-			}
-			await tx`UPDATE accounts SET balance=balance-${amount} WHERE guild_id=${guildId} AND user_id=${userId}`;
-			await tx`INSERT INTO transactions (guild_id,sender_id,recipient_id,amount,transaction_type) VALUES (${guildId},${userId},${null},${amount},'role_subscription')`;
-			await tx`INSERT INTO automatic_payment_runs (payment_type,reference_id,run_key,guild_id,amount,status) VALUES ('role_subscription',${id},${runKey},${guildId},${amount},'success')`;
-			await tx`UPDATE role_subscriptions SET next_charge_at=${nextRoleChargeAt(now)},last_error=NULL WHERE id=${id}`;
-			return amount;
-		});
-		if (success) completed.push({ guildId, userId, amount: success });
-		const state = await db`SELECT status FROM role_subscriptions WHERE id=${id}`;
-		if (state[0]?.status === 'cancelled') await removeGuildMemberRole(guildId, userId, roleId).catch(console.error);
 	}
 	return completed;
 }

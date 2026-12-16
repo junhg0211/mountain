@@ -175,19 +175,27 @@ export async function getGuildRoles(guildId: string): Promise<DiscordRole[]> {
 	return ((await response.json()) as DiscordRole[]).sort((a, b) => b.position - a.position);
 }
 
+export class DiscordRoleUpdateError extends Error {
+	constructor(operation: 'assignment' | 'removal', readonly status: number) {
+		super(`Discord role ${operation} failed (${status}).`);
+	}
+}
+
 export async function addGuildMemberRole(guildId: string, userId: string, roleId: string) {
 	const response = await fetch(`${API_BASE_URL}/guilds/${guildId}/members/${userId}/roles/${roleId}`, {
-		method: 'PUT', headers: { Authorization: botAuthorization() }
+		method: 'PUT', headers: { Authorization: botAuthorization() },
+		signal: AbortSignal.timeout(5_000)
 	});
-	if (!response.ok) throw new Error(`Discord role assignment failed (${response.status}).`);
+	if (!response.ok) throw new DiscordRoleUpdateError('assignment', response.status);
 }
 
 export async function removeGuildMemberRole(guildId: string, userId: string, roleId: string) {
 	const response = await fetch(`${API_BASE_URL}/guilds/${guildId}/members/${userId}/roles/${roleId}`, {
-		method: 'DELETE', headers: { Authorization: botAuthorization() }
+		method: 'DELETE', headers: { Authorization: botAuthorization() },
+		signal: AbortSignal.timeout(5_000)
 	});
 	if (!response.ok && response.status !== 404)
-		throw new Error(`Discord role removal failed (${response.status}).`);
+		throw new DiscordRoleUpdateError('removal', response.status);
 }
 
 export function discordMemberProfile(guildId: string, member: DiscordGuildMember) {

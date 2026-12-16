@@ -118,8 +118,10 @@ Role products refer to existing Discord roles; Mountain never creates a role. Si
 full monthly price immediately, then renews on the first day of each month at 12:00 KST. There is no
 proration or refund, and both web and Discord surfaces must display that warning before signup.
 Insufficient renewal balance cancels the subscription and removes the role. A missing, managed, or
-disabled role product cancels its active subscriptions. Discord role changes happen outside the
-database transaction and failures must never leave an unrecorded balance mutation.
+disabled role product cancels its active subscriptions. The bot needs the Manage Roles permission and
+a role above each role offered for subscription. Signup and renewal confirm Discord membership and
+apply any required role grant before committing the payment. Discord lookup or grant failures roll
+back the charge, and a renewal stays due for retry. Notifications run after the payment commits.
 
 ## Fluer and CBP betting
 

@@ -14,7 +14,7 @@ async function tick() {
 				item.guildId,
 				`🎨 **역할 구독 갱신**\n사용자: <@${item.userId}>\n금액: **${item.amount}**`,
 				{ mentionUserIds: [item.userId] }
-			);
+			).catch(console.error);
 		const transfers = await processDueScheduledTransfers();
 		for (const item of transfers)
 			await sendTransactionNotification(

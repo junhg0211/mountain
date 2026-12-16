@@ -1,11 +1,11 @@
 import { getSessionUser } from '$lib/server/auth';
 import {
 	cancelRoleSubscription, cancelScheduledTransfer, createScheduledTransfer,
-	getUserAutomaticPayments, listRolePlans, subscribeRole
+	getUserAutomaticPayments, listRolePlans, RoleSubscriptionError, subscribeRole
 } from '$lib/server/db/automatic-payments';
 import { getDB } from '$lib/server/db';
 import { ensureUser } from '$lib/server/db/users';
-import { addGuildMemberRole, getGuildMember, getGuildProfiles, removeGuildMemberRole } from '$lib/server/discord/users';
+import { getGuildMember, getGuildProfiles } from '$lib/server/discord/users';
 import { parseMoney } from '$lib/server/economy/money';
 import { fail, redirect } from '@sveltejs/kit';
 import { sendTransactionNotification } from '$lib/server/bot/notifications';
@@ -49,17 +49,20 @@ export const actions: Actions = {
 		const guildId = String(form.get('guildId') || ''), planId = String(form.get('planId') || '');
 		const user = await membership(cookies, guildId);
 		if (!user) return fail(403, { message: '서버 접근 권한이 없습니다.' });
-		const db = await getDB();
-		const plans = await db`SELECT role_id FROM role_subscription_plans WHERE id=${planId} AND guild_id=${guildId} AND active=TRUE`;
-		if (!plans.length) return fail(404, { message: '구독 상품을 찾을 수 없습니다.' });
 		try {
-			await addGuildMemberRole(guildId, user.id, String(plans[0].role_id));
 			const payment = await subscribeRole(guildId, user.id, planId);
-			await sendTransactionNotification(guildId, `🎨 **역할 구독 가입**\n사용자: <@${user.id}>\n역할: <@&${String(plans[0].role_id)}>\n금액: **${payment.price}**`);
+			if (payment.alreadyActive)
+				return { success: true, message: '이미 가입한 상품입니다. 구독 역할을 확인했습니다.' };
+			void sendTransactionNotification(guildId, `🎨 **역할 구독 가입**\n사용자: <@${user.id}>\n역할: <@&${payment.roleId}>\n금액: **${payment.price}**`).catch(console.error);
 			return { success: true, message: '가입 결제가 완료되어 역할을 지급했습니다.' };
 		} catch (error) {
-			await removeGuildMemberRole(guildId, user.id, String(plans[0].role_id)).catch(() => undefined);
-			if (error instanceof Error && error.message === 'ACTIVE_ROLE_SUBSCRIPTION') return fail(400, { message: '이미 활성 역할 구독이 있습니다.' });
+			if (error instanceof RoleSubscriptionError) {
+				if (error.code === 'plan') return fail(404, { message: '구독 상품을 찾을 수 없습니다.' });
+				if (error.code === 'active') return fail(409, { message: '이미 다른 역할을 구독 중입니다.' });
+				if (error.code === 'member') return fail(403, { message: 'Discord 서버 구성원을 찾을 수 없습니다.' });
+				if (error.code === 'rolePermission') return fail(503, { message: '봇이 이 역할을 관리할 수 없습니다. 서버 관리자에게 봇의 역할 순서와 역할 관리 권한을 확인해 달라고 요청해 주세요.' });
+				if (error.code === 'discord') return fail(503, { message: 'Discord에서 역할을 확인하거나 지급할 수 없습니다. 잠시 후 다시 시도해 주세요.' });
+			}
 			if (error instanceof Error && error.name === 'InsufficientBalanceError') return fail(400, { message: '소지금이 부족합니다.' });
 			throw error;
 		}
@@ -69,11 +72,17 @@ export const actions: Actions = {
 		const guildId = String(form.get('guildId') || ''), id = String(form.get('id') || '');
 		const user = await membership(cookies, guildId);
 		if (!user) return fail(403, { message: '서버 접근 권한이 없습니다.' });
-		const db = await getDB();
-		const rows = await db`SELECT rp.role_id FROM role_subscriptions rs JOIN role_subscription_plans rp ON rp.id=rs.plan_id WHERE rs.id=${id} AND rs.guild_id=${guildId} AND rs.user_id=${user.id}`;
-		await cancelRoleSubscription(guildId, user.id, id);
-		if (rows.length) await removeGuildMemberRole(guildId, user.id, String(rows[0].role_id)).catch(console.error);
-		return { success: true, message: '역할 구독을 해지했습니다.' };
+		try {
+			await cancelRoleSubscription(guildId, user.id, id);
+			return { success: true, message: '역할 구독을 해지했습니다.' };
+		} catch (error) {
+			if (error instanceof RoleSubscriptionError) {
+				if (error.code === 'subscription') return fail(404, { message: '구독 내역을 찾을 수 없습니다.' });
+				if (error.code === 'rolePermission') return fail(503, { message: '봇이 이 역할을 관리할 수 없습니다. 서버 관리자에게 봇의 역할 순서와 역할 관리 권한을 확인해 달라고 요청해 주세요.' });
+				if (error.code === 'discord') return fail(503, { message: 'Discord에서 역할을 회수할 수 없습니다. 잠시 후 다시 시도해 주세요.' });
+			}
+			throw error;
+		}
 	},
 	createTransfer: async ({ cookies, request }) => {
 		const form = await request.formData();
