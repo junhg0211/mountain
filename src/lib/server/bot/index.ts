@@ -45,10 +45,6 @@ import {
 	stopAutomaticPaymentScheduler
 } from './automatic-payments';
 import {
-	startAttendanceReminderScheduler,
-	stopAttendanceReminderScheduler
-} from './attendance-reminders';
-import {
 	handleMemberMessage,
 	handleMemberReaction,
 	handleMemberVoiceJoin
@@ -91,7 +87,6 @@ async function shutdown(signal: NodeJS.Signals) {
 		stopMonthlyBurnScheduler();
 		stopLotteryScheduler();
 		stopAutomaticPaymentScheduler();
-		stopAttendanceReminderScheduler();
 		stopDailyMemoryScheduler();
 		state.client?.removeAllListeners();
 		state.client?.destroy();
@@ -193,7 +188,6 @@ async function reloadCommands() {
 async function start() {
 	startMonthlyBurnScheduler();
 	startAutomaticPaymentScheduler();
-	startAttendanceReminderScheduler();
 	startDailyMemoryScheduler();
 	if (!process.env.BOT_TOKEN) {
 		console.warn('BOT_TOKEN is not configured; Discord bot startup skipped.');
